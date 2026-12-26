@@ -17,13 +17,13 @@ public static class ICursorPagedListExtensions
     /// <param name="source">The cursor-paginated list to transform.</param>
     /// <param name="selector">A transform function to apply to each element.</param>
     /// <returns>A new <see cref="ICursorPagedList{TResult}"/> containing the transformed elements and preserved cursor metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="selector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="selector"/> is <see langword="null"/>.</exception>
     public static ICursorPagedList<TResult> Map<TSource, TResult>(
         this ICursorPagedList<TSource> source,
         Func<TSource, TResult> selector)
     {
-        if (source is null) throw new ArgumentNullException(nameof(source));
-        if (selector is null) throw new ArgumentNullException(nameof(selector));
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(selector);
 
         if (source is ICountedCursorPagedList<TSource> countedCursor)
         {

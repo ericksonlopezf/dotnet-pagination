@@ -4,9 +4,11 @@
 
 ---
 
-## 1. Direct Mapping to Relay `Connection<T>`
+## 1. Official Package: `EricksonLopez.Pagination.Relay` (v2.0 / v3.0.0)
 
-If your application exposes GraphQL endpoints (e.g. via HotChocolate, GraphQL.NET, or custom resolvers), `ICursorPagedList<T>` maps 1:1 to Relay Connection models:
+> **v3.0.0 Note:** Install `EricksonLopez.Pagination.Relay` (which depends solely on `EricksonLopez.Pagination.Abstractions`) to use built-in `Connection<TNode>`, `Edge<TNode>`, `PageInfo`, and `ToRelayConnection(...)` with HMAC-signed `ICursorEncoder` cursors instead of writing custom helpers or unsigned index strings.
+
+For manual adapters on custom GraphQL servers (e.g., HotChocolate or GraphQL.NET), `ICursorPagedList<T>` also maps 1:1 to Relay Connection models:
 
 ```csharp
 using EricksonLopez.Pagination.Abstractions;
@@ -109,7 +111,7 @@ public class Query
         var paged = await db.Products
             .Keyset(new CursorPaginationParameters { First = first ?? 20, After = after })
             .Ascending(p => p.Id)
-            .ToCursorPagedListAsync(ct);
+            .ToCursorPagedListAsync(cancellationToken: ct);
 
         return paged.ToConnection();
     }

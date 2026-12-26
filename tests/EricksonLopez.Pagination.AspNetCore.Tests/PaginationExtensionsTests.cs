@@ -223,6 +223,8 @@ public class PaginationExtensionsTests
     {
         public string? Encode(string? plainText) => plainText == null ? null : "DUMMY_" + plainText;
         public string? Decode(string? encodedText) => encodedText?.Replace("DUMMY_", "", StringComparison.Ordinal);
+        public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? opaqueCursor, System.Threading.CancellationToken cancellationToken = default)
+            => new(Decode(opaqueCursor));
     }
 
     [Fact]
@@ -240,6 +242,58 @@ public class PaginationExtensionsTests
 
         response.Edges[0].Cursor.Should().Be("DUMMY_S|1");
         response.Edges[1].Cursor.Should().Be("DUMMY_S|2");
+    }
+
+    [Fact]
+    public void ToCursorPagedResponse_WhenEmpty_ReturnsNullBoundaryCursors()
+    {
+        var emptyList = CursorPagedList<int>.Create(Array.Empty<int>(), "stale1", "stale2", hasPreviousPage: false, hasNextPage: false);
+
+        var response = emptyList.ToCursorPagedResponse(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        response.Edges.Should().BeEmpty();
+        response.PageInfo.StartCursor.Should().BeNull();
+        response.PageInfo.EndCursor.Should().BeNull();
+    }
+
+    private readonly struct InvariantCheckKey(int value) : IFormattable
+    {
+        public string ToString(string? format, IFormatProvider? formatProvider)
+            => ReferenceEquals(formatProvider, System.Globalization.CultureInfo.InvariantCulture)
+                ? $"INV_{value}"
+                : "NON_INVARIANT";
+
+        public override string ToString() => "NON_INVARIANT";
+    }
+
+    [Fact]
+    public void ToCursorPagedResponse_WhenListBoundaryCursorsAreNull_FallsBackToEncodedEdgeCursorsAndUsesInvariantCulture()
+    {
+        var items = new List<int> { 10, 20 };
+        var listWithNullBoundary = CursorPagedList<int>.Create(items, null, null, hasPreviousPage: false, hasNextPage: true);
+        var encoder = new DummyCursorEncoder();
+
+        var response = listWithNullBoundary.ToCursorPagedResponse(i => new InvariantCheckKey(i), encoder);
+
+        response.Edges[0].Cursor.Should().Be("DUMMY_S|INV_10");
+        response.Edges[1].Cursor.Should().Be("DUMMY_S|INV_20");
+        response.PageInfo.StartCursor.Should().Be("DUMMY_S|INV_10");
+        response.PageInfo.EndCursor.Should().Be("DUMMY_S|INV_20");
+    }
+
+    [Fact]
+    public void ToPagedResponse_WhenOnlyFirstOrLastPageWithUri_OmitsUnavailableLink()
+    {
+        var items = new List<int> { 1, 2 };
+        var firstPage = PagedList<int>.WithCount(items, new PaginationParameters { Page = 1, PageSize = 2 }, 4);
+        var firstResp = firstPage.ToPagedResponse("/items?PAGE=1&PAGESIZE=2&tag=a&tag=b");
+        firstResp.PreviousPageUrl.Should().BeNull();
+        firstResp.NextPageUrl.Should().Be("/items?tag=a&tag=b&pageSize=2&page=2");
+
+        var lastPage = PagedList<int>.WithCount(items, new PaginationParameters { Page = 2, PageSize = 2 }, 4);
+        var lastResp = lastPage.ToPagedResponse("/items");
+        lastResp.NextPageUrl.Should().BeNull();
+        lastResp.PreviousPageUrl.Should().Be("/items?pageSize=2&page=1");
     }
 }
 

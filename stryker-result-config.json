@@ -2,7 +2,7 @@
   "stryker-config": {
     "project": "EricksonLopez.Pagination.Result.csproj",
     "test-projects": [
-      "EricksonLopez.Pagination.Result.Tests.csproj"
+      "tests/EricksonLopez.Pagination.Result.Tests/EricksonLopez.Pagination.Result.Tests.csproj"
     ],
     "mutate": [
       "**/*.cs",

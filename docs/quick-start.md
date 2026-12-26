@@ -1,6 +1,6 @@
 # Quick Start Guide — EricksonLopez.Pagination
 
-> Get up and running with enterprise-grade pagination in less than 5 minutes.
+> Configure keyset and offset pagination in under 5 minutes.
 
 ---
 

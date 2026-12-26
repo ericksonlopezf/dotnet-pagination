@@ -33,7 +33,7 @@ public sealed partial class CursorPaginationLinqToDBExtensionsTests : IDisposabl
 
     private TestDataConnection GetDatabase()
     {
-        var options = new DataOptions<TestDataConnection>(new DataOptions().UseSQLite(_connection.ConnectionString));
+        var options = new DataOptions<TestDataConnection>(new DataOptions().UseSQLiteMicrosoft(_connection.ConnectionString));
         var context = new TestDataConnection(options);
 
         try
@@ -559,7 +559,7 @@ public sealed partial class CursorPaginationLinqToDBExtensionsTests : IDisposabl
         var query = context.Entities.AsQueryable();
         var v1Cursor = Base64CursorEncoder.Default.Encode("M|10|ExtraPart");
 
-        var act = () => query.Keyset(new CursorPaginationParameters { First = 10, After = v1Cursor }, cursorEncoder: Base64CursorEncoder.Default)
+        var act = () => query.Keyset(new CursorPaginationParameters { First = 10, After = v1Cursor }, cursorEncoder: Base64CursorEncoder.Default, acceptLegacyCursors: true)
                              .Ascending(e => e.Id)
                              .ToCursorPagedListAsync();
 
@@ -943,19 +943,10 @@ public sealed partial class CursorPaginationLinqToDBExtensionsTests : IDisposabl
     }
 
     [Fact]
-    public async Task ToCursorPagedListAsync_FirstAndLastBothPresent_ForwardPrecedence()
+    public void ToCursorPagedListAsync_FirstAndLastBothPresent_ThrowsArgumentException()
     {
-        using var context = GetDatabase();
-        var query = context.Entities.AsQueryable();
-
-        var page = await query.ToCursorPagedListAsync(
-            selector: e => new { e.Id, e.Name },
-            keySelector: e => e.Id,
-            resultKeySelector: r => r.Id,
-            parameters: new CursorPaginationParameters { First = 5, Last = 5 });
-
-        page.Count.Should().Be(5);
-        page[0].Id.Should().Be(1);
+        Action act = () => _ = new CursorPaginationParameters { First = 5, Last = 5 };
+        act.Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -1048,7 +1039,7 @@ public sealed partial class CursorPaginationLinqToDBExtensionsTests : IDisposabl
         var query = context.Entities.AsQueryable();
 
         Action actAllowed = () => query.Keyset(new CursorPaginationParameters()).Ascending("Invalid;Name", allowedProperties: new[] { "Name" });
-        actAllowed.Should().Throw<InvalidOperationException>();
+        actAllowed.Should().Throw<ArgumentException>();
 
         Action actNotFound = () => query.Keyset(new CursorPaginationParameters()).Ascending("NonExistentProperty");
         actNotFound.Should().Throw<ArgumentException>()
@@ -1062,7 +1053,7 @@ public sealed partial class CursorPaginationLinqToDBExtensionsTests : IDisposabl
         var query = context.Entities.AsQueryable();
 
         Action actAllowed = () => query.Keyset(new CursorPaginationParameters()).Descending("Invalid;Name", allowedProperties: new[] { "Name" });
-        actAllowed.Should().Throw<InvalidOperationException>();
+        actAllowed.Should().Throw<ArgumentException>();
 
         Action actNotFound = () => query.Keyset(new CursorPaginationParameters()).Descending("NonExistentProperty");
         actNotFound.Should().Throw<ArgumentException>()
@@ -1125,37 +1116,17 @@ public sealed partial class CursorPaginationLinqToDBExtensionsTests : IDisposabl
     }
 
     [Fact]
-    public async Task Keyset_ToPagedAsyncEnumerable_FirstAndLastBothPresent_DoesNotThrowBackwardException()
+    public void Keyset_ToPagedAsyncEnumerable_FirstAndLastBothPresent_ThrowsArgumentException()
     {
-        using var context = GetDatabase();
-        var query = context.Entities.AsQueryable();
-
-        var results = new List<TestEntity>();
-        await foreach (var item in query.Keyset(new CursorPaginationParameters { First = 5, Last = 5 })
-                                        .Ascending(e => e.Id)
-                                        .ToPagedAsyncEnumerable())
-        {
-            results.Add(item);
-        }
-
-        results.Count.Should().Be(5);
+        Action act = () => _ = new CursorPaginationParameters { First = 5, Last = 5 };
+        act.Should().Throw<ArgumentException>();
     }
 
     [Fact]
-    public async Task Keyset_ToStreamingAsyncEnumerable_FirstAndLastBothPresent_DoesNotThrowBackwardException()
+    public void Keyset_ToStreamingAsyncEnumerable_FirstAndLastBothPresent_ThrowsArgumentException()
     {
-        using var context = GetDatabase();
-        var query = context.Entities.AsQueryable();
-
-        var results = new List<TestEntity>();
-        await foreach (var item in query.Keyset(new CursorPaginationParameters { First = 5, Last = 5 })
-                                        .Ascending(e => e.Id)
-                                        .ToStreamingAsyncEnumerable(chunkSize: 5))
-        {
-            results.Add(item);
-        }
-
-        results.Count.Should().Be(30);
+        Action act = () => _ = new CursorPaginationParameters { First = 5, Last = 5 };
+        act.Should().Throw<ArgumentException>();
     }
 
     [Fact]

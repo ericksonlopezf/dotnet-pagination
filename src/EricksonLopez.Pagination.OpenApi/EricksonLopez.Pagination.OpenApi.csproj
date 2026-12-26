@@ -1,15 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="..\EricksonLopez.Pagination\EricksonLopez.Pagination.csproj" />
+    <ProjectReference Include="..\EricksonLopez.Pagination.Abstractions\EricksonLopez.Pagination.Abstractions.csproj" />
   </ItemGroup>
   
   <ItemGroup>
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerGen" />
   </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
-    <PackageReference Include="Microsoft.OpenApi" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' != 'net8.0'">
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.OpenApi" />
@@ -20,11 +17,12 @@
   </ItemGroup>
   
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
-    <NoWarn>$(NoWarn);NU1903;NU1605</NoWarn>
     <IsPackable>true</IsPackable>
-    <DisablePackageValidationBaseline>true</DisablePackageValidationBaseline>
+    <!-- EX-AOT-PARTIAL: Swashbuckle.AspNetCore relies on runtime reflection for schema and operation filters; Native AOT is not supported upstream. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <PackageId>EricksonLopez.Pagination.OpenApi</PackageId>
     <Description>Swagger and OpenAPI pagination documentation extensions for the EricksonLopez.Pagination ecosystem.</Description>
     <PackageTags>$(CommonPackageTags);openapi;swagger;swashbuckle;cursor-pagination;api-documentation</PackageTags>

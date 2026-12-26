@@ -2,28 +2,34 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>EricksonLopez.Pagination.AotSmokeTest</RootNamespace>
     <AssemblyName>EricksonLopez.Pagination.AotSmokeTest</AssemblyName>
     <Nullable>enable</Nullable>
     <PublishAot>true</PublishAot>
     <IsTestProject>false</IsTestProject>
     <IsPackable>false</IsPackable>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);IL2104;IL3053;IL3002;IL3050;IL2026</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Abstractions\EricksonLopez.Pagination.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination\EricksonLopez.Pagination.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.AspNetCore\EricksonLopez.Pagination.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Blazor\EricksonLopez.Pagination.Blazor.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Pagination.EntityFrameworkCore\EricksonLopez.Pagination.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Grpc\EricksonLopez.Pagination.Grpc.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Redis\EricksonLopez.Pagination.Redis.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Relay\EricksonLopez.Pagination.Relay.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Result\EricksonLopez.Pagination.Result.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Pagination.SourceGenerators\EricksonLopez.Pagination.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" SetTargetFramework="TargetFramework=netstandard2.0" UndefineProperties="PublishAot;PublishTrimmed;RuntimeIdentifier" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Use SQLite for simple AOT testing -->
+    <!-- Use SQLite for AOT EntityFrameworkCore smoke testing -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 
 </Project>
-
-

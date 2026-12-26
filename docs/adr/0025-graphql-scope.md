@@ -1,7 +1,7 @@
 # ADR-0025 — GraphQL Integration Scope
 
 ## Status
-Accepted — August 2026
+Accepted — August 2026 · **Addendum (v2.0 / v3.0.0):** The Reconsideration Criteria below were subsequently exercised by creating the thin zero-HotChocolate-dependency `EricksonLopez.Pagination.Relay` package (depends solely on `Abstractions`, providing `Connection<TNode>`, `Edge<TNode>`, `PageInfo`, and signed-cursor `ToRelayConnection` extensions).
 
 ## Date
 2026-09-04
@@ -33,7 +33,7 @@ Consumers using HotChocolate should use HotChocolate's `[UsePaging]` attribute o
 var cursorPage = await query.Keyset(cursor).Ascending(x => x.Id).ToCursorPagedListAsync();
 var connection = new Connection<ProductDto>(
     cursorPage.Items.Select((item, i) => new Edge<ProductDto>(item, cursorPage.NextCursor)),
-    new PageInfo(cursorPage.HasNextPage, cursorPage.HasPreviousPage, ...));
+    new PageInfo(cursorPage.HasNextPage, cursorPage.HasPreviousPage, cursorPage.PreviousCursor, cursorPage.NextCursor));
 ```
 
 ## Reconsideration Criteria

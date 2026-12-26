@@ -1,5 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Data.Common;
 using System.Threading.Tasks;
 using EricksonLopez.Pagination.Abstractions;
 using EricksonLopez.Result;
@@ -20,8 +21,7 @@ public static class PaginationResultExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains a result containing the paged list or the specific pagination error.
     /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="paginationQuery"/> is <see langword="null"/></exception>
-#pragma warning disable CA1031 // Do not catch general exception types
+    /// <exception cref="ArgumentNullException"><paramref name="paginationQuery"/> is <see langword="null"/>.</exception>
     public static async Task<Result<TList>> ExecuteResultAsync<TList>(Func<Task<TList>> paginationQuery)
     {
         ArgumentNullException.ThrowIfNull(paginationQuery);
@@ -43,10 +43,12 @@ public static class PaginationResultExtensions
         {
             return EricksonLopez.Result.Result.Failure<TList>(PaginationErrors.InvalidCursor);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException
+                                   and not OutOfMemoryException
+                                   and not StackOverflowException
+                                   and not DbException)
         {
             return EricksonLopez.Result.Result.Failure<TList>(Error.Failure("Pagination.Error", ex.Message));
         }
     }
-#pragma warning restore CA1031 // Do not catch general exception types
 }

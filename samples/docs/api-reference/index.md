@@ -23,5 +23,5 @@
 1. **Zero-Allocation Hot Paths**: Record structs (`PaginationParameters`, `CursorPaginationParameters`) implement `IParsable<T>` for zero-reflection binding in Minimal APIs and Native AOT.
 2. **Defensive Cryptography**: Keyset cursors are cryptographically sealed with HMAC-SHA256 by default. Timing attacks are mitigated via `CryptographicOperations.FixedTimeEquals`.
 3. **Replay Protection**: Single-use cursor nonces prevent replay attacks and rogue web-scraping in distributed topologies.
-4. **Compile-Time Safety**: Roslyn analyzers (`PAG001` through `PAG007`) prevent common anti-patterns like non-deterministic sorting or unencrypted cursors.
+4. **Compile-Time Safety**: Roslyn diagnostics (`PAG001` in SourceGenerators; `PAG002`–`PAG008` in Analyzers) prevent common anti-patterns like non-deterministic sorting or unencrypted cursors.
 5. **Deterministic HTTP Caching**: Built-in SHA-256 ETags provide automated HTTP 304 Not Modified responses, conserving bandwidth and serialization CPU cycles.

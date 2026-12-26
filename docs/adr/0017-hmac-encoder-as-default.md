@@ -1,7 +1,7 @@
 # ADR-0017 — HmacCursorEncoder as Secure Default
 
 ## Status
-Accepted — August 2026 · _Implemented in Phase 2 (P2-F001)_
+Accepted — August 2026 · _Implemented in Phase 2 (P2-F001)_ · **v3.0.0 Addendum:** `AddPagination()` now fails closed at startup in `Production` environments if `HmacCursorEncoder.DevelopmentDefault` is active unless `PaginationCoreOptions.AllowDevelopmentDefaultInProduction = true` is explicitly configured.
 
 ## Date
 2026-09-04

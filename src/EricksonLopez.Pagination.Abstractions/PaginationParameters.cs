@@ -12,26 +12,19 @@ namespace EricksonLopez.Pagination.Abstractions;
 /// <remarks>
 /// Page numbers are 1-indexed.
 /// <para>
-/// <b>Validation contract</b>: The <c>init</c> accessor of <see cref="Page"/> and
+/// Validation contract: The <c>init</c> accessors of <see cref="Page"/> and
 /// <see cref="PageSize"/> throw <see cref="ArgumentOutOfRangeException"/> for values
-/// below 1. The parameterless default constructor produces a zero-initialized struct
-/// whose getters clamp to the defaults (page = 1, pageSize = 10); this is intentional
-/// to allow zero-initialization for framework infrastructure (e.g., model binding
-/// before validation runs). Consumer code should always use <see cref="Create"/> or
-/// the object-initializer syntax.
+/// below 1 (or above 100,000 for <see cref="PageSize"/>). The parameterless default constructor produces a
+/// zero-initialized struct whose getters return the defaults (<c>Page = 1</c>, <c>PageSize = 10</c>) to
+/// allow zero-initialization during model binding before validation runs. Consumer code should prefer
+/// <see cref="Create"/> or object-initializer syntax.
 /// </para>
 /// <para>
-/// <b>Minimal API binding</b>: On .NET 7 and later, this struct implements
-/// <c>IParsable{T}</c> which enables native query-string binding in
-/// ASP.NET Core Minimal APIs via <c>[AsParameters]</c>. The parse format is
-/// <c>page={n}&amp;pageSize={m}</c>. Invalid values produce <see cref="FormatException"/>.
+/// Minimal API binding: Implements <see cref="IParsable{TSelf}"/> to support
+/// query-string binding via <c>page={n}&amp;pageSize={m}</c>. Invalid values produce <see cref="FormatException"/>.
 /// </para>
 /// </remarks>
-#if NET7_0_OR_GREATER
 public readonly record struct PaginationParameters : IParsable<PaginationParameters>
-#else
-public readonly record struct PaginationParameters
-#endif
 {
     private readonly int _pageSize;
     private readonly int _page;
@@ -39,7 +32,7 @@ public readonly record struct PaginationParameters
     /// <summary>
     /// Gets the current page number (1-indexed).
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is less than 1</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is less than 1.</exception>
     public int Page
     {
         get => _page <= 0 ? 1 : _page;
@@ -54,7 +47,7 @@ public readonly record struct PaginationParameters
     /// <summary>
     /// Gets the number of items per page.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is less than 1 or greater than 100,000</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is less than 1 or greater than 100,000.</exception>
     public int PageSize
     {
         get => _pageSize <= 0 ? 10 : _pageSize;
@@ -68,6 +61,18 @@ public readonly record struct PaginationParameters
     }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="PaginationParameters"/> struct with validated defaults.
+    /// </summary>
+    /// <param name="page">The page number (1-indexed). Defaults to 1.</param>
+    /// <param name="pageSize">The number of items per page. Defaults to 10.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="page"/> or <paramref name="pageSize"/> is less than 1, or <paramref name="pageSize"/> is greater than 100,000.</exception>
+    public PaginationParameters(int page = 1, int pageSize = 10)
+    {
+        Page = page;
+        PageSize = pageSize;
+    }
+
+    /// <summary>
     /// Represents the default pagination parameters configured for page 1 with 10 items per page.
     /// </summary>
     public static readonly PaginationParameters Default = new() { Page = 1, PageSize = 10 };
@@ -78,23 +83,53 @@ public readonly record struct PaginationParameters
     /// <param name="page">The page number (1-indexed). Must be at least 1.</param>
     /// <param name="pageSize">The number of items per page. Must be between 1 and 100,000.</param>
     /// <returns>A new <see cref="PaginationParameters"/> instance.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="page"/> or <paramref name="pageSize"/> is less than 1, or <paramref name="pageSize"/> is greater than 100,000</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="page"/> or <paramref name="pageSize"/> is less than 1, or <paramref name="pageSize"/> is greater than 100,000.</exception>
     public static PaginationParameters Create(int page, int pageSize) => new()
     {
         Page = page,
         PageSize = pageSize
     };
 
+    /// <summary>
+    /// Calculates the zero-based row offset (<c>(long)(Page - 1) * PageSize</c>) without 32-bit integer overflow.
+    /// </summary>
+    /// <returns>The 64-bit zero-based offset.</returns>
+    public long GetOffset() => (long)(Page - 1) * PageSize;
 
-#if NET7_0_OR_GREATER
+    /// <summary>
+    /// Calculates the zero-based row offset as a 32-bit integer, throwing <see cref="ArgumentOutOfRangeException"/>
+    /// if <c>(long)(Page - 1) * PageSize</c> exceeds <see cref="int.MaxValue"/>.
+    /// </summary>
+    /// <returns>The 32-bit zero-based offset suitable for <c>Skip(int)</c>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed offset exceeds <see cref="int.MaxValue"/>.</exception>
+    public int GetCheckedSkip()
+    {
+        long offset = GetOffset();
+        if (offset > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(Page),
+                Page,
+                $"The requested offset ((Page - 1) * PageSize = {offset}) exceeds Int32.MaxValue ({int.MaxValue}). Use keyset pagination for deep offsets.");
+        }
+
+        return (int)offset;
+    }
+
+    /// <inheritdoc />
+    public bool Equals(PaginationParameters other) => Page == other.Page && PageSize == other.PageSize;
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Page, PageSize);
+
     /// <summary>
     /// Converts the string representation of pagination parameters to a <see cref="PaginationParameters"/> instance.
     /// </summary>
     /// <param name="s">The string representation of the pagination parameters to parse.</param>
     /// <param name="provider">An object that provides culture-specific formatting information. Ignored.</param>
     /// <returns>The parsed <see cref="PaginationParameters"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="s"/> is <see langword="null"/></exception>
-    /// <exception cref="FormatException"><paramref name="s"/> is not in a valid format</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="s"/> is <see langword="null"/>.</exception>
+    /// <exception cref="FormatException"><paramref name="s"/> is not in a valid format.</exception>
     public static PaginationParameters Parse(string s, IFormatProvider? provider)
     {
         ArgumentNullException.ThrowIfNull(s);
@@ -113,74 +148,80 @@ public readonly record struct PaginationParameters
     /// <param name="s">The string representation of the pagination parameters to parse.</param>
     /// <param name="provider">An object that provides culture-specific formatting information. Ignored.</param>
     /// <param name="result">When this method returns, contains the parsed <see cref="PaginationParameters"/> instance if the conversion succeeded, or the default value if it failed.</param>
-    /// <returns><see langword="true"/> if <paramref name="s"/> was converted successfully or was null or whitespace; otherwise, <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if <paramref name="s"/> was converted successfully; otherwise, <see langword="false"/>.</returns>
     public static bool TryParse(
         [NotNullWhen(true)] string? s,
         IFormatProvider? provider,
         out PaginationParameters result)
     {
-        if (string.IsNullOrWhiteSpace(s))
+        result = default;
+        if (string.IsNullOrWhiteSpace(s) || s.Length > 4096)
         {
-            // Returning Default + true aligns with the IParsable<T> contract expectation
-            // used by ASP.NET Core Minimal API binding: a missing query parameter should
-            // produce a valid default result, not a binding failure.
-            result = Default;
-            return true;
+            return false;
         }
 
         int page = 1;
         int pageSize = 10;
+        bool anyValuefulParam = false;
 
         // Parse key=value pairs separated by '&'
         var span = s.AsSpan();
         while (!span.IsEmpty)
         {
             int ampIndex = span.IndexOf('&');
-            // Stryker disable once all : Unkillable mutation because processing the whole string instead of splitting by & results in invalid keys that are ignored anyway
             var pair = ampIndex >= 0 ? span[..ampIndex] : span;
-            // Stryker disable once all : Unkillable mutation because true causes infinite loop when ampIndex is -1
             span = ampIndex >= 0 ? span[(ampIndex + 1)..] : ReadOnlySpan<char>.Empty;
 
-            if (!TryParsePair(pair, ref page, ref pageSize))
+            if (!TryParsePair(pair, ref page, ref pageSize, ref anyValuefulParam))
             {
                 result = default;
                 return false;
             }
         }
 
+        if (!anyValuefulParam)
+        {
+            result = default;
+            return false;
+        }
+
         result = Create(page, pageSize);
         return true;
     }
 
-    private static bool TryParsePair(ReadOnlySpan<char> pair, ref int page, ref int pageSize)
+    private static bool TryParsePair(ReadOnlySpan<char> pair, ref int page, ref int pageSize, ref bool anyValuefulParam)
     {
         int eqIndex = pair.IndexOf('=');
-        // Stryker disable once Equality : Unkillable mutation because when eqIndex is 0 the key is empty, which is ignored later anyway
         if (eqIndex < 0) return true;
 
         var key = pair[..eqIndex].Trim();
+        if (key.Length == 0) return false;
+
         var value = pair[(eqIndex + 1)..].Trim();
 
         if (key.Equals("page", StringComparison.OrdinalIgnoreCase))
         {
+            if (value.IsEmpty) return true;
             if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedPage) || parsedPage < 1)
             {
                 return false;
             }
             page = parsedPage;
+            anyValuefulParam = true;
         }
         else if (key.Equals("pageSize", StringComparison.OrdinalIgnoreCase))
         {
+            if (value.IsEmpty) return true;
             if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSize) || parsedSize < 1 || parsedSize > 100_000)
             {
                 return false;
             }
             pageSize = parsedSize;
+            anyValuefulParam = true;
         }
 
         return true;
     }
-#endif
 }
 
 

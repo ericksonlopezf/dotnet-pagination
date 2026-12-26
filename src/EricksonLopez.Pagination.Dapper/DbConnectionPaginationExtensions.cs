@@ -41,7 +41,7 @@ public static class DbConnectionPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the paged list.
     /// </returns>
-    /// <exception cref="InvalidOperationException">The param object contains a reserved pagination parameter name or the query did not return a valid count when requested</exception>
+    /// <exception cref="InvalidOperationException">The param object contains a reserved pagination parameter name or the query did not return a valid count when requested.</exception>
     public static async Task<IPagedList<T>> ToPagedListAsync<T>(
         this IDbConnection connection,
         string sql,
@@ -75,7 +75,6 @@ public static class DbConnectionPaginationExtensions
 
         if (countTotal)
         {
-            // Stryker disable once boolean
             using var multi = await connection.QueryMultipleAsync(
                 new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
                 .ConfigureAwait(false);
@@ -83,33 +82,25 @@ public static class DbConnectionPaginationExtensions
             long totalCount = 0;
             try
             {
-                // Stryker disable once boolean
                 totalCount = await multi.ReadSingleAsync<long>().ConfigureAwait(false);
             }
-            // Stryker disable once all : Exception rewrapping guard
             catch (Exception ex) when (ex is System.InvalidCastException || ex is System.FormatException || ex is System.InvalidOperationException || ex is System.Data.DataException)
             {
                 throw new System.InvalidOperationException("The SQL query must return the COUNT(*) as the first result set when countTotal is true.", ex);
             }
 
-            // Stryker disable all : Total count 0 fast path
             if (totalCount == 0)
             {
                 return factory.CreatePagedList<T>([], 0, parameters.Page, effectivePageSize, false);
             }
-            // Stryker restore all
 
-            // Stryker disable once all
             var items = await multi.ReadAsync<T>().ConfigureAwait(false);
-            // The as-cast avoids a redundant ToList() allocation in the common case.
-            // Stryker disable once all
             return factory.CreatePagedList(items.AsList(), totalCount, parameters.Page, effectivePageSize, null);
         }
         else
         {
-            dynParams.Add("__Pagination_Limit__", effectivePageSize + 1); // DA-1: no @ prefix — Dapper adds provider-specific prefix automatically
+            dynParams.Add("__Pagination_Limit__", effectivePageSize == int.MaxValue ? int.MaxValue : effectivePageSize + 1); // DA-1: no @ prefix — Dapper adds provider-specific prefix automatically
 
-            // Stryker disable once boolean
             var items = await connection.QueryAsync<T>(
                 new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
                 .ConfigureAwait(false);
@@ -122,6 +113,95 @@ public static class DbConnectionPaginationExtensions
             }
             return factory.CreatePagedList(itemList, null, parameters.Page, effectivePageSize, hasNextPage);
         }
+    }
+
+    /// <summary>
+    /// Executes an offset-paginated SQL query that computes total rows via a window function (<c>COUNT(*) OVER()</c>),
+    /// avoiding inaccurate zero totals on empty out-of-range pages (<c>Page &gt; 1</c>).
+    /// </summary>
+    /// <typeparam name="T">The type mapped from each row.</typeparam>
+    /// <typeparam name="TRow">A row projection type exposing the window count alongside the item.</typeparam>
+    /// <param name="connection">The database connection to execute the query against.</param>
+    /// <param name="sql">The SQL query string returning rows including the <c>COUNT(*) OVER()</c> column.</param>
+    /// <param name="parameters">The pagination parameters defining the requested page and page size.</param>
+    /// <param name="itemSelector">Extracts <typeparamref name="T"/> from each returned row.</param>
+    /// <param name="windowCountSelector">Extracts the <c>COUNT(*) OVER()</c> value from a returned row.</param>
+    /// <param name="fallbackCountSql">
+    /// Optional SQL query returning a scalar <c>COUNT(*)</c> executed only when <c>Page &gt; 1</c> yields zero rows.
+    /// When <see langword="null"/> on an empty out-of-range page, the returned <see cref="IPagedList{T}"/> total count is <see langword="null"/>
+    /// instead of a misleading <c>0</c>.
+    /// </param>
+    /// <param name="param">Additional user-defined query parameters.</param>
+    /// <param name="transaction">An optional database transaction.</param>
+    /// <param name="commandTimeout">An optional command timeout in seconds.</param>
+    /// <param name="commandType">An optional command type.</param>
+    /// <param name="maxPageSize">The maximum allowed page size.</param>
+    /// <param name="factory">An optional factory used to instantiate the paged list.</param>
+    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <returns>The paginated list with accurate total count metadata.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/>, <paramref name="itemSelector"/>, or <paramref name="windowCountSelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sql"/> is null, empty, or whitespace.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="param"/> contains a reserved pagination parameter name.</exception>
+    public static async Task<IPagedList<T>> ToPagedListWithWindowCountAsync<T, TRow>(
+        this IDbConnection connection,
+        string sql,
+        PaginationParameters parameters,
+        Func<TRow, T> itemSelector,
+        Func<TRow, long> windowCountSelector,
+        string? fallbackCountSql = null,
+        object? param = null,
+        IDbTransaction? transaction = null,
+        int? commandTimeout = null,
+        CommandType? commandType = null,
+        int? maxPageSize = 1000,
+        IPagedListFactory? factory = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentNullException.ThrowIfNull(itemSelector);
+        ArgumentNullException.ThrowIfNull(windowCountSelector);
+
+        factory ??= DefaultPagedListFactory.Instance;
+        var effectivePageSize = maxPageSize.HasValue ? System.Math.Min(parameters.PageSize, maxPageSize.Value) : parameters.PageSize;
+
+        ThrowIfReservedKeyConflict(param, SkipParamName, PageSizeParamName, LimitParamName);
+
+        var dynParams = new DynamicParameters(param);
+        var effectiveSkip = (long)(parameters.Page - 1) * (long)effectivePageSize;
+        dynParams.Add(SkipParamName, effectiveSkip);
+        dynParams.Add(PageSizeParamName, effectivePageSize);
+        dynParams.Add(LimitParamName, effectivePageSize);
+
+        var rows = (await connection.QueryAsync<TRow>(
+            new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
+            .ConfigureAwait(false)).AsList();
+
+        if (rows.Count > 0)
+        {
+            long totalCount = windowCountSelector(rows[0]);
+            var items = new List<T>(rows.Count);
+            foreach (var row in rows)
+            {
+                items.Add(itemSelector(row));
+            }
+            return factory.CreatePagedList(items, totalCount, parameters.Page, effectivePageSize, null);
+        }
+
+        if (parameters.Page == 1)
+        {
+            return factory.CreatePagedList<T>([], 0L, parameters.Page, effectivePageSize, false);
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallbackCountSql))
+        {
+            long totalCount = await connection.ExecuteScalarAsync<long>(
+                new CommandDefinition(fallbackCountSql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
+                .ConfigureAwait(false);
+            return factory.CreatePagedList<T>([], totalCount, parameters.Page, effectivePageSize, false);
+        }
+
+        return factory.CreatePagedList<T>([], null, parameters.Page, effectivePageSize, false);
     }
 
     /// <summary>
@@ -138,7 +218,7 @@ public static class DbConnectionPaginationExtensions
     /// <param name="maxPageSize">The maximum allowed page size.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An <see cref="IAsyncEnumerable{T}"/> yielding items for the requested page.</returns>
-    /// <exception cref="InvalidOperationException">The param object contains a reserved pagination parameter name</exception>
+    /// <exception cref="InvalidOperationException">The param object contains a reserved pagination parameter name.</exception>
     public static async IAsyncEnumerable<T> ToPagedAsyncEnumerable<T>(
         this IDbConnection connection,
         string sql,
@@ -158,7 +238,6 @@ public static class DbConnectionPaginationExtensions
 
         var dynParams = new DynamicParameters(param);
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         var effectiveSkip = (long)(parameters.Page - 1) * (long)effectivePageSize;
         dynParams.Add(SkipParamName, effectiveSkip); // DA-1: no @ prefix
         dynParams.Add(LimitParamName, effectivePageSize); // DA-1: no @ prefix
@@ -169,7 +248,6 @@ public static class DbConnectionPaginationExtensions
 
         var rowParser = reader.GetRowParser<T>();
 
-        // Stryker disable once all
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             yield return rowParser(reader);
@@ -236,9 +314,7 @@ public static class DbConnectionPaginationExtensions
                 {
                     throw new InvalidOperationException(
                         $"The param object contains the reserved pagination parameter name '{reserved}'. " +
-                        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
                         $"Rename your parameter to avoid conflicts with the library's internal parameters: " +
-                        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
                         $"{string.Join(", ", reservedNames.Select(r => $"'{r}'"))}.");
                 }
             }

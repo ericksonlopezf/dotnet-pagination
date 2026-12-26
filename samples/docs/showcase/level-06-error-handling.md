@@ -38,7 +38,7 @@ app.UseExceptionHandler();
 
 ```json
 {
-  "type": "https://tools.ietf.org/html/rfc7231#section-6.5.1",
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
   "title": "Invalid Pagination Cursor",
   "status": 400,
   "detail": "The provided cursor is malformed, corrupted, or has an invalid HMAC signature."

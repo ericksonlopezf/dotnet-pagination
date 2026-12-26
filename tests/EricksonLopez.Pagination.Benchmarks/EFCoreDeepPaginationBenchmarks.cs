@@ -12,10 +12,6 @@ using Testcontainers.PostgreSql;
 
 namespace EricksonLopez.Pagination.Benchmarks;
 
-/// <summary>
-/// The "Killer Demo" benchmark demonstrating O(N) degradation of OFFSET vs O(log N) stability of Keyset.
-/// Tests deep pagination up to page 10,000 on a 1M row dataset.
-/// </summary>
 [MemoryDiagnoser]
 // [ShortRunJob] // Uncomment for quick local testing if needed, but we want real results
 public class EFCoreDeepPaginationBenchmarks
@@ -80,7 +76,12 @@ public class EFCoreDeepPaginationBenchmarks
         if (TargetPage > 1)
         {
             int offset = (TargetPage - 1) * PageSize;
-            cursor = HmacCursorEncoder.DevelopmentDefault.Encode(offset.ToString());
+            var fp = _dbContext.Users
+                .AsNoTracking()
+                .Keyset(new CursorPaginationParameters { First = PageSize })
+                .Ascending(u => u.Id)
+                .GetKeysetSchemaFingerprint();
+            cursor = HmacCursorEncoder.DevelopmentDefault.Encode($"M|v2|{fp}|{offset}");
         }
         _keysetParams = new CursorPaginationParameters { First = PageSize, After = cursor };
     }

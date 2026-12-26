@@ -14,19 +14,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 9 — Complex Architecture.
-/// Demonstrates: Multi-column keyset, descending keyset, backward pagination (last/before),
-/// CursorPaginationParameters.GetPageSize(defaultSize), PostgreSQL approximate count,
-/// parallel partitioning (int and long overloads), and cursor schema migration via AcceptLegacyCursors.
-/// </summary>
 public static class Level9Extensions
 {
     public static void MapLevel9Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level9").WithTags("Level 9 - Complex Architecture");
 
-        // ─── 9a. Multi-column Keyset with unique tiebreaker ──────────────────
+        // 9a. Multi-column Keyset with unique tiebreaker
         group.MapGet("/products/multitenant", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -45,7 +39,7 @@ public static class Level9Extensions
         })
         .WithSummary("Multi-column Keyset: Ascending(Name) + Ascending(Id) with unique tiebreaker");
 
-        // ─── 9b. Descending Keyset ───────────────────────────────────────────
+        // 9b. Descending Keyset
         group.MapGet("/products/descending", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -62,7 +56,7 @@ public static class Level9Extensions
         })
         .WithSummary("Keyset Descending: descending sort with ascending tiebreaker on Id");
 
-        // ─── 9c. Backward pagination (last/before) ────────────────────────────
+        // 9c. Backward pagination (last/before)
         group.MapGet("/products/backward", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -83,7 +77,7 @@ public static class Level9Extensions
         })
         .WithSummary("Backward pagination: CursorPaginationParameters.Last + Before to navigate backward");
 
-        // ─── 9d. CursorPaginationParameters.Default + GetPageSize() ──────────
+        // 9d. CursorPaginationParameters.Default + GetPageSize()
         group.MapGet("/products/cursor-defaults", ([AsParameters] CursorPaginationParameters cursor) =>
         {
             var cursorDefault = CursorPaginationParameters.Default;
@@ -122,7 +116,7 @@ public static class Level9Extensions
         })
         .WithSummary("CursorPaginationParameters.Default + GetPageSize(defaultSize): resolves effective page size with fallback");
 
-        // ─── 9e. ApproximateCount — PostgreSQL statistical count ──────────────
+        // 9e. ApproximateCount — PostgreSQL statistical count
         group.MapGet("/products/approximate-count", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -140,7 +134,7 @@ public static class Level9Extensions
         })
         .WithSummary("useApproximateCount=true: fast count via pg_class.reltuples (PostgreSQL only)");
 
-        // ─── 9f. Keyset partitioning for parallel workers ────────────────────
+        // 9f. Keyset partitioning for parallel workers
         group.MapGet("/products/partitions", async (
             int? partitionCount,
             ApplicationDbContext db,
@@ -172,7 +166,7 @@ public static class Level9Extensions
         })
         .WithSummary("SplitKeysetPartitionsAsync: parallel partitioning with StartCursor/EndCursor per partition");
 
-        // ─── 9g. SplitKeysetPartitionsAsync<long> — 64-bit PK overload ────────
+        // 9g. SplitKeysetPartitionsAsync<long> — 64-bit PK overload
         group.MapGet("/products/partitions-long", async (
             int? partitionCount,
             ApplicationDbContext db,
@@ -194,7 +188,7 @@ public static class Level9Extensions
         })
         .WithSummary("SplitKeysetPartitionsAsync<long>: 64-bit PK (bigint) overload for parallel partitioning");
 
-        // ─── 9h. PaginationCoreOptions.AcceptLegacyCursors — migration ───────
+        // 9h. PaginationCoreOptions.AcceptLegacyCursors — migration
         group.MapGet("/products/cursor-migration-info", () =>
         {
             return Results.Ok(new
@@ -215,7 +209,7 @@ public static class Level9Extensions
         })
         .WithSummary("AcceptLegacyCursors: v1 to v2 cursor migration with cryptographic fingerprint");
 
-        // ─── 9i. KeysetBuilder.Ascending(string propertyName) ────────────────
+        // 9i. KeysetBuilder.Ascending(string propertyName)
         group.MapGet("/products/keyset-dynamic-column", async (
             [AsParameters] CursorPaginationParameters cursor,
             string? sortColumn,

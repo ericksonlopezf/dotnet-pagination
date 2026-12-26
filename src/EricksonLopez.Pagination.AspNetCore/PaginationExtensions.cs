@@ -22,12 +22,11 @@ public static class PaginationExtensions
     /// <param name="pagedList">The paginated list to convert.</param>
     /// <param name="request">The current HTTP request.</param>
     /// <returns>A standardized <see cref="PagedResponse{T}"/> containing pagination metadata and relative navigation links.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> or <paramref name="request"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> or <paramref name="request"/> is <see langword="null"/>.</exception>
     public static PagedResponse<T> ToPagedResponse<T>(this IPagedList<T> pagedList, Microsoft.AspNetCore.Http.HttpRequest request)
     {
-        // Stryker disable once all : Duplicate guard clause, pagedList.ToPagedResponse(requestUri) also checks for null
-        if (pagedList is null) throw new ArgumentNullException(nameof(pagedList));
-        if (request is null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(pagedList);
+        ArgumentNullException.ThrowIfNull(request);
 
         var requestUri = request.PathBase.Value + request.Path.Value + request.QueryString.Value;
         return pagedList.ToPagedResponse(requestUri);
@@ -40,10 +39,10 @@ public static class PaginationExtensions
     /// <param name="pagedList">The paginated list to convert.</param>
     /// <param name="requestUri">The original request URI used to generate navigation links.</param>
     /// <returns>A standardized <see cref="PagedResponse{T}"/> containing pagination metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/>.</exception>
     public static PagedResponse<T> ToPagedResponse<T>(this IPagedList<T> pagedList, string? requestUri = null)
     {
-        if (pagedList is null) throw new ArgumentNullException(nameof(pagedList));
+        ArgumentNullException.ThrowIfNull(pagedList);
 
         string? nextPageUrl = null;
         string? prevPageUrl = null;
@@ -56,7 +55,6 @@ public static class PaginationExtensions
 
             var queryParams = new List<KeyValuePair<string, string?>>();
 
-            // Stryker disable once all : QueryHelpers.ParseQuery("?") returns empty dictionary, so > 1 vs >= 1 is an internal fast path optimization
             if (queryString.Length > 1)
             {
                 var parsedQuery = QueryHelpers.ParseQuery(queryString);
@@ -112,15 +110,15 @@ public static class PaginationExtensions
     /// <param name="rawCursorSelector">A function that extracts the raw cursor value from each item.</param>
     /// <param name="cursorEncoder">An optional cursor encoder. If <see langword="null"/>, the default encoder is used.</param>
     /// <returns>A <see cref="CursorPagedResponse{T}"/> containing edges and pagination metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> or <paramref name="rawCursorSelector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> or <paramref name="rawCursorSelector"/> is <see langword="null"/>.</exception>
     public static CursorPagedResponse<T> ToCursorPagedResponse<T>(
         this ICursorPagedList<T> pagedList,
         Func<T, RawCursorValue> rawCursorSelector,
         ICursorEncoder? cursorEncoder = null)
         where T : notnull
     {
-        if (pagedList is null) throw new ArgumentNullException(nameof(pagedList));
-        if (rawCursorSelector is null) throw new ArgumentNullException(nameof(rawCursorSelector));
+        ArgumentNullException.ThrowIfNull(pagedList);
+        ArgumentNullException.ThrowIfNull(rawCursorSelector);
 
         var edges = new List<Edge<T>>(pagedList.Count);
         var encoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
@@ -140,8 +138,8 @@ public static class PaginationExtensions
             {
                 HasNextPage = pagedList.HasNextPage,
                 HasPreviousPage = pagedList.HasPreviousPage,
-                StartCursor = pagedList.StartCursor,
-                EndCursor = pagedList.EndCursor
+                StartCursor = edges.Count > 0 ? (pagedList.StartCursor ?? edges[0].Cursor) : null,
+                EndCursor = edges.Count > 0 ? (pagedList.EndCursor ?? edges[^1].Cursor) : null
             }
         };
     }
@@ -155,7 +153,7 @@ public static class PaginationExtensions
     /// <param name="keySelector">A function that extracts the unique cursor key from each item.</param>
     /// <param name="cursorEncoder">An optional cursor encoder. If <see langword="null"/>, the default encoder is used.</param>
     /// <returns>A <see cref="CursorPagedResponse{T}"/> containing edges and pagination metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> or <paramref name="keySelector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
     public static CursorPagedResponse<T> ToCursorPagedResponse<T, TKey>(
         this ICursorPagedList<T> pagedList,
         Func<T, TKey> keySelector,
@@ -163,13 +161,11 @@ public static class PaginationExtensions
         where T : notnull
         where TKey : notnull
     {
-        if (keySelector is null) throw new ArgumentNullException(nameof(keySelector));
+        ArgumentNullException.ThrowIfNull(keySelector);
 
-        // FIX-07: Use IFormattable.ToString(format, InvariantCulture) when available.
+        // Use IFormattable.ToString(format, InvariantCulture) when available.
         // Plain object.ToString() uses the thread's current culture, which causes round-trip
         // failures on servers with non-en-US cultures (e.g., decimal '1.5' → '1,5' in de-DE).
-        // All common key types (int, long, Guid, decimal, DateTimeOffset, etc.) implement
-        // IFormattable so this path covers virtually all real-world cursor key types.
         return pagedList.ToCursorPagedResponse(
             item =>
             {

@@ -108,7 +108,7 @@ public HmacCursorEncoder(
 - **Parameters:**
   - `string secretKey`: Minimum 32 bytes (UTF-8) HMAC signing key.
   - `TimeSpan? timeToLive`: Maximum lifespan of generated cursors before throwing `ExpiredPaginationCursorException`.
-  - `TimeSpan? clockSkewTolerance`: Tolerance for distributed server clock drift. Defaults to 60 seconds.
+  - `TimeSpan? clockSkewTolerance`: Tolerance for distributed server clock drift. Defaults to 30 seconds.
   - `ICursorReplayStore? replayStore`: Store for single-use nonce tracking.
 
 ### Static Properties
@@ -147,14 +147,15 @@ Simple Base64Url encoder/decoder for development or internal services where cryp
 Core configuration options registered in Dependency Injection via `AddPagination()`.
 
 ### Properties
-- `int DefaultPageSize`: Fallback page size when omitted by client. Default: `20`.
-- `int MaxPageSize`: Upper bound limit enforced across all endpoints. Default: `100`.
-- `int DeepOffsetWarningThreshold`: Offset depth at which warning logs are emitted. Default: `500`.
-- `int MaxFilterComplexity`: Maximum condition tokens allowed in filter DSL strings. Default: `10`.
-- `int MaxFilterStringLength`: Maximum character length of filter query parameter. Default: `500`.
+- `int DefaultPageSize`: Fallback page size when omitted by client. Default: `10`.
+- `int MaxPageSize`: Upper bound limit enforced across all endpoints. Default: `1000`.
+- `int DeepOffsetWarningThreshold`: Offset depth at which warning logs are emitted. Default: `1000`.
+- `int MaxFilterComplexity`: Maximum condition tokens allowed in filter DSL strings. Default: `20`.
+- `int MaxFilterStringLength`: Maximum character length of filter query parameter. Default: `1000`.
 - `int MaxFilterValueLength`: Maximum length of an individual filter value token. Default: `200`.
-- `int MaxPropertyDepth`: Maximum nested property navigation depth (e.g. `User.Profile.City`). Default: `2`.
-- `bool AcceptLegacyCursors`: Compatibility flag for parsing legacy unversioned cursors. Default: `true`.
+- `int MaxPropertyDepth`: Maximum nested property navigation depth (e.g. `User.Profile.City`). Default: `3`.
+- `bool AcceptLegacyCursors`: Compatibility flag for parsing legacy unversioned cursors. Default: `false` (v3.0.0 fail-closed default).
+- `bool AllowDevelopmentDefaultInProduction`: Permits `HmacCursorEncoder.DevelopmentDefault` in Production hosts. Default: `false`.
 - `FilterUnknownFieldBehavior UnknownFieldBehavior`: `ThrowException` or `Ignore`. Default: `ThrowException`.
 
 ---

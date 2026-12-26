@@ -90,7 +90,7 @@ public class MaxPageSizeFallbackTests
     [Fact]
     public async Task QueryableExtensions_ApproximateCount_Zero_Fallback()
     {
-        // FIX-14: useApproximateCount on a non-Postgres provider now throws ArgumentException.
+        // useApproximateCount on a non-Postgres provider now throws ArgumentException.
         // The zero-fallback behavior (approxCount <= 0 -> LongCountAsync) is covered in
         // QueryableExtensionsApproximateCountMockTests with a mocked Postgres provider.
         var ctx = GetContext();

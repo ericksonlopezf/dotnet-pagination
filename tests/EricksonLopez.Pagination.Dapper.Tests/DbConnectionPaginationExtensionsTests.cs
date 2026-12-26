@@ -559,6 +559,24 @@ public class DbConnectionPaginationExtensionsTests
         };
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*__Pagination_Limit__*");
     }
+
+    [Fact]
+    public async Task ToPagedAsyncEnumerable_EarlyBreak_DisposesReaderCleanly()
+    {
+        using var connection = await DapperTestHelper.GetConnectionAsync(5);
+        var parameters = PaginationParameters.Create(1, 5);
+        var sql = "SELECT * FROM Entities ORDER BY Id LIMIT @__Pagination_Limit__ OFFSET @__Pagination_Skip__";
+
+        int count = 0;
+        await foreach (var item in connection.ToPagedAsyncEnumerable<Entity>(sql, parameters))
+        {
+            item.Id.Should().Be(1);
+            count++;
+            break;
+        }
+
+        count.Should().Be(1);
+    }
 }
 
 

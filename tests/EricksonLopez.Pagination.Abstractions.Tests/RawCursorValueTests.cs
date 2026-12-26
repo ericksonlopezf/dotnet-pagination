@@ -75,4 +75,37 @@ public class RawCursorValueTests
         raw.Equals((object)"test").Should().BeFalse();
         raw.Equals(null).Should().BeFalse();
     }
+
+    [Fact]
+    public void Equals_AllPermutations_AndOperators_KillAllMutants()
+    {
+        var a1 = new RawCursorValue("valA");
+        var a2 = new RawCursorValue("valA");
+        var b = new RawCursorValue("valB");
+        var n1 = new RawCursorValue(null!);
+        var n2 = default(RawCursorValue);
+
+        a1.Equals(a2).Should().BeTrue();
+        (a1 == a2).Should().BeTrue();
+        (a1 != a2).Should().BeFalse();
+        a1.Equals((object)a2).Should().BeTrue();
+
+        a1.Equals(b).Should().BeFalse();
+        (a1 == b).Should().BeFalse();
+        (a1 != b).Should().BeTrue();
+        a1.Equals((object)b).Should().BeFalse();
+
+        n1.Equals(n2).Should().BeTrue();
+        (n1 == n2).Should().BeTrue();
+        (n1 != n2).Should().BeFalse();
+        n1.Equals((object)n2).Should().BeTrue();
+
+        a1.Equals(n1).Should().BeFalse();
+        (a1 == n1).Should().BeFalse();
+        (a1 != n1).Should().BeTrue();
+
+        a1.Equals((object)"valA").Should().BeFalse();
+        a1.Equals((object)42).Should().BeFalse();
+        a1.Equals((object?)null).Should().BeFalse();
+    }
 }

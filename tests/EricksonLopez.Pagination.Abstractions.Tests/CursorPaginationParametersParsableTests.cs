@@ -8,7 +8,6 @@ namespace EricksonLopez.Pagination.Abstractions.Tests;
 
 public class CursorPaginationParametersParsableTests
 {
-#if NET7_0_OR_GREATER
     [Fact]
     public void Parse_ValidString_ParsesSuccessfully()
     {
@@ -106,13 +105,30 @@ public class CursorPaginationParametersParsableTests
     }
 
     [Fact]
-    public void TryParse_EmptyValueForKeys()
+    public void TryParse_EmptyValueForKeys_ReturnsFalse()
     {
-        CursorPaginationParameters.TryParse("first=&after=&last=&before=", null, out var p).Should().BeTrue();
-        p.First.Should().BeNull();
-        p.After.Should().Be("");
-        p.Last.Should().BeNull();
-        p.Before.Should().Be("");
+        CursorPaginationParameters.TryParse("first=&after=&last=&before=", null, out var p).Should().BeFalse();
+        p.Should().Be(default(CursorPaginationParameters));
+    }
+
+    [Theory]
+    [InlineData("first=100001")]
+    [InlineData("last=100001")]
+    [InlineData("first=10&before=xyz")]
+    [InlineData("last=10&after=abc")]
+    [InlineData("after=abc&before=xyz")]
+    public void TryParse_OutOfRangeOrMutuallyExclusive_ReturnsFalseWithoutThrowing(string input)
+    {
+        CursorPaginationParameters.TryParse(input, null, out var p).Should().BeFalse();
+        p.Should().Be(default(CursorPaginationParameters));
+    }
+
+    [Fact]
+    public void TryParse_UrlEncodedPlusAndSpecialChars_PreservesValues()
+    {
+        CursorPaginationParameters.TryParse("first=10&after=a%2Bb%26c%3Dd+e", null, out var p).Should().BeTrue();
+        p.First.Should().Be(10);
+        p.After.Should().Be("a+b&c=d+e");
     }
 
     [Fact]
@@ -122,6 +138,5 @@ public class CursorPaginationParametersParsableTests
         p.First.Should().BeNull(); // first is ignored since there's no =
         p.After.Should().Be("token");
     }
-#endif
 }
 

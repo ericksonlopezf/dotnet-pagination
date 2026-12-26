@@ -22,9 +22,9 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddOutputCache();
 builder.Services.AddHealthChecks();
 
-// ─── Configure Pagination ───────────────────────────────────────────────────
+// Configure Pagination
 // AddPagination registers in DI:
-//   · PaginationCoreOptions with DataAnnotations startup validation
+//   · PaginationCoreOptions configured for pagination defaults and cursor security
 //   · ICursorEncoder (HmacCursorEncoder with development key — replace in production)
 //   · IPagedListFactory / ICursorPagedListFactory
 //   · PaginationParametersModelBinderProvider for MVC/Controllers
@@ -35,24 +35,24 @@ builder.Services.AddPagination(options =>
     options.DeepOffsetWarningThreshold = 500; // logs a warning when exceeding this page depth
 });
 
-// ─── PaginationExceptionHandler (.NET 8+ IExceptionHandler) ──────────────────
+// PaginationExceptionHandler (.NET 8+ IExceptionHandler)
 // Globally intercepts InvalidPaginationCursorException and ExpiredPaginationCursorException,
 // returning standard HTTP 400 ProblemDetails with error diagnostics.
 builder.Services.AddExceptionHandler<PaginationExceptionHandler>();
 builder.Services.AddProblemDetails();
 
-// ─── MediatR (CQRS — Level 4) ────────────────────────────────────────────────
+// MediatR (CQRS — Level 4)
 builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssembly(typeof(GetProductsQuery).Assembly);
     cfg.RegisterServicesFromAssembly(typeof(ApplicationDbContext).Assembly);
 });
 
-// ─── EF Core with InMemory Database ──────────────────────────────────────────
+// EF Core with InMemory Database
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseInMemoryDatabase("DemoDatabase"));
 
-// ─── Benchmark service (Level 7 - Dapper) ────────────────────────────────────
+// Benchmark service (Level 7 - Dapper)
 builder.Services.AddScoped<PaginationBenchmarkService>();
 
 var app = builder.Build();
@@ -67,7 +67,7 @@ app.UseOutputCache();
 app.UseExceptionHandler();
 app.UseHttpsRedirection();
 
-// ─── Map Progressive Showcase Endpoints ─────────────────────────────────────
+// Map Progressive Showcase Endpoints
 app.MapLevel0Endpoints();  // Conceptual: what it is, offset vs keyset, comparison, tradeoffs
 app.MapLevel1Endpoints();
 app.MapLevel2Endpoints();
@@ -93,7 +93,7 @@ else
     Console.WriteLine("All pagination showcase levels completed successfully (exit 0).");
 }
 
-// ── Seed helper ─────────────────────────────────────────────────────────────
+// Seed helper
 static async Task SeedDatabaseAsync(WebApplication app)
 {
     await using var scope = app.Services.CreateAsyncScope();

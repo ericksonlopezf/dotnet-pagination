@@ -5,16 +5,16 @@ High-performance, zero-allocation, AOT-first offset and keyset pagination ecosys
 [![CI](https://img.shields.io/github/actions/workflow/status/ericksonlopezf/dotnet-pagination/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/ericksonlopezf/dotnet-pagination/actions)
 [![Coverage](https://img.shields.io/codecov/c/github/ericksonlopezf/dotnet-pagination?style=for-the-badge&logo=codecov&logoColor=white)](https://codecov.io/gh/ericksonlopezf/dotnet-pagination)
 [![Quality Gate](https://img.shields.io/sonar/quality_gate/ericksonlopezf_dotnet-pagination?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge&logo=sonarcloud&logoColor=white)](https://sonarcloud.io/summary/new_code?id=ericksonlopezf_dotnet-pagination)
-[![Mutation Score](https://img.shields.io/badge/Mutation_Score-100%25-brightgreen?style=for-the-badge&logo=stryker&logoColor=white)](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/quality-gates.md)
+[![Mutation Gate](https://img.shields.io/badge/Mutation_Gate-%E2%89%A595%25-blue?style=for-the-badge&logo=stryker&logoColor=white)](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/quality-gates.md)
 [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Pagination?style=for-the-badge&logo=nuget&logoColor=white&color=512BD4)](https://www.nuget.org/packages/EricksonLopez.Pagination)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/EricksonLopez.Pagination?style=for-the-badge&logo=nuget&logoColor=white&color=004880)](https://www.nuget.org/packages/EricksonLopez.Pagination)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/LICENSE)
-[![.NET](https://img.shields.io/badge/.NET_8_%7C_9_%7C_10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com)
+[![.NET](https://img.shields.io/badge/.NET_10_LTS-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com)
 [![NativeAOT](https://img.shields.io/badge/NativeAOT-Compatible-brightgreen?style=for-the-badge)](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot)
 
 ---
 
-`EricksonLopez.Pagination` is an enterprise-grade pagination and data traversal ecosystem engineered for high-throughput .NET 8, .NET 9, and .NET 10 systems. It eliminates the severe $O(N)$ latency degradation and table-scan bottlenecks of traditional SQL `OFFSET/FETCH` queries by providing true $O(\log N)$ keyset (cursor) pagination, count-less lookahead probing, and memory-efficient streaming across Entity Framework Core, Dapper, LinqToDB, MongoDB, Azure Cosmos DB, Elasticsearch, gRPC, Blazor, and GraphQL Relay. With cryptographic HMAC-SHA256 tamper-proof cursors, distributed nonce replay protection, compile-time Roslyn diagnostics (PAG002–PAG008), and source-generated Native AOT decoders, it provides deterministic performance, zero-allocation hot paths, and multi-tenant security out of the box.
+`EricksonLopez.Pagination` is a pagination and data traversal library engineered for high-throughput .NET 10 LTS systems. It eliminates the severe $O(N)$ latency degradation and table-scan bottlenecks of traditional SQL `OFFSET/FETCH` queries by providing true $O(\log N)$ keyset (cursor) pagination, count-less lookahead probing, and memory-efficient streaming across Entity Framework Core, Dapper, LinqToDB, MongoDB, Azure Cosmos DB, Elasticsearch, gRPC, Blazor, and GraphQL Relay. With cryptographic HMAC-SHA256 tamper-proof cursors, distributed nonce replay protection, compile-time Roslyn diagnostics (`PAG001` Error + `PAG002`–`PAG008`), and source-generated Native AOT decoders, it provides deterministic performance, zero-allocation hot paths, and multi-tenant security out of the box.
 
 ---
 
@@ -25,6 +25,7 @@ High-performance, zero-allocation, AOT-first offset and keyset pagination ecosys
   - [The Full-Table Scan Overhead of COUNT(*)](#the-full-table-scan-overhead-of-count)
   - [Opaque Cursor Tampering & Replay Vulnerabilities](#opaque-cursor-tampering--replay-vulnerabilities)
   - [How EricksonLopez.Pagination Solves This](#how-ericksonlopezpagination-solves-this)
+  - [When to Use vs. When NOT to Use](#when-to-use-vs-when-not-to-use)
 - [Key Features](#-key-features)
 - [Ecosystem](#-ecosystem)
 - [Documentation](#-documentation)
@@ -54,17 +55,16 @@ High-performance, zero-allocation, AOT-first offset and keyset pagination ecosys
   - [OpenTelemetry Metrics & Observability](#opentelemetry-metrics--observability)
   - [JSON Serialization & Native AOT Support](#json-serialization--native-aot-support)
   - [GraphQL Relay Connection Compliance](#graphql-relay-connection-compliance)
-  - [Roslyn Diagnostic Analyzers](#roslyn-diagnostic-analyzers)
+  - [Roslyn Diagnostic Analyzers & Source Generator Diagnostics](#roslyn-diagnostic-analyzers--source-generator-diagnostics)
 - [Testing & Quality](#-testing--quality)
   - [Multi-Paradigm Testing Architecture](#multi-paradigm-testing-architecture)
   - [Code Coverage & Exclusions](#code-coverage--exclusions)
   - [Mutation Testing with Stryker.NET](#mutation-testing-with-strykernet)
 - [Performance Benchmarks](#-performance-benchmarks)
   - [1. Deep Pagination Scaling (1,000,000 Rows in PostgreSQL 16)](#1-deep-pagination-scaling-1000000-rows-in-postgresql-16)
-  - [2. Keyset Scalability up to 10 Million Rows](#2-keyset-scalability-up-to-10-million-rows)
-  - [3. Cryptographic Cursor Codec Benchmark (< 0.4 μs)](#3-cryptographic-cursor-codec-benchmark--04-μs)
+  - [2. PostgreSQL EXPLAIN (ANALYZE, BUFFERS) — B-Tree Index Seek Proof (ADR-0019)](#2-postgresql-explain-analyze-buffers--b-tree-index-seek-proof-adr-0019)
+  - [3. Cryptographic Cursor Codec Benchmark (< 0.5 us)](#3-cryptographic-cursor-codec-benchmark--05-us)
   - [4. Dynamic Filter AST Compilation & Cache Benchmark](#4-dynamic-filter-ast-compilation--cache-benchmark)
-  - [5. Provider Comparison vs Alternatives](#5-provider-comparison-vs-alternatives)
 - [Compatibility & Technical Matrix](#-compatibility--technical-matrix)
   - [Target Frameworks & Native AOT Compatibility](#target-frameworks--native-aot-compatibility)
   - [Database Dialects & Storage Provider Support](#database-dialects--storage-provider-support)
@@ -99,27 +99,32 @@ Naïve cursor implementations serialize internal database identifiers into plain
 - **Cross-Pod Schema Drift**: Modifying keyset sort criteria during rolling deployments causes desynchronized cursor errors when older pods process new cursors or vice versa.
 
 ### How EricksonLopez.Pagination Solves This
-- **$O(\log N)$ Keyset (Cursor) Seeks**: Converts pagination into `WHERE (col1, col2) > (@c1, @c2)` predicates that execute direct B-Tree index seeks. Latency remains flat (~1.69–2.23 ms) whether querying row 10, row 100,000, or row 10,000,000.
+- **$O(\log N)$ Keyset (Cursor) Seeks**: Converts pagination into `WHERE (col1, col2) > (@c1, @c2)` predicates that execute direct B-Tree index seeks. Latency remains flat (~1.38–1.69 ms across 1M PostgreSQL rows; `46.9x` faster than deep `OFFSET` at Page 10,000).
 - **Index-Seek Bounding Conditions (ADR-0019)**: Injects single-column prefix bounds to force database query optimizers to choose index seeks instead of multi-column index scans.
 - **Count-Less $N+1$ Probing**: Evaluates `HasNextPage` by fetching `PageSize + 1` records, completely eliminating `COUNT(*)` queries when exact totals are unnecessary.
 - **Cryptographic Tamper-Proof Cursors (ADR-0017 & ADR-0020)**: Encodes cursors with HMAC-SHA256 signatures, constant-time verification (`CryptographicOperations.FixedTimeEquals`), configurable TTL expiration, FNV-1a schema fingerprints (ADR-0007), and distributed nonce replay stores (ADR-0035).
-- **AST-Compiled Dynamic Filtering & Sorting**: Compiles URL filter expressions (`?filter=status=active,price>=100`) into typed LINQ expression trees with a 25.5x speedup via AST caching.
+- **AST-Compiled Dynamic Filtering & Sorting**: Compiles URL filter expressions (`?filter=status=active,price>=100`) into typed LINQ expression trees with a `37.9x` speedup via AST caching (`32.68 ns` warm vs `1,237.90 ns` cold).
 - **Native AOT & Trimming Support**: Provides source generators (`EricksonLopez.Pagination.SourceGenerators`) that register typed cursor decoders at compile time via `[ModuleInitializer]`, ensuring reflection-free execution.
+
+### When to Use vs. When NOT to Use
+- **When to Use:** Use `EricksonLopez.Pagination` for high-volume datasets (>100k rows), infinite-scroll feeds, multi-column cursor pagination requiring HMAC-SHA256 tamper protection / TTL / distributed Redis replay defense, or count-less $N+1$ probing.
+- **When NOT to Use:** Do not paginate tiny bounded reference catalogs (<100 rows) that fit in a single query, and do not expect `EricksonLopez.Pagination` to replace full-text search engines or tenant isolation (use `EricksonLopez.MultiTenancy` for storage-level RLS).
+- **Distributed Cursor Boundaries:** Cursor replay protection (`ICursorReplayStore`) is single-use **within the configured Redis store and cursor TTL window**; network timeouts after query execution require clients to handle `ReplayedPaginationCursorException` (`HTTP 409`) or configure idempotent replay windows intentionally.
 
 ---
 
 ## ⚡ Key Features
 
 - ⚡ **Constant-Time Keyset Navigation**: True $O(\log N)$ B-Tree index seek pagination maintaining sub-2.5 ms latency across 10M+ rows.
-- 🔒 **Cryptographic HMAC-SHA256 Cursors**: Tamper-proof, constant-time verified cursors with microsecond codec overhead (< 0.4 μs).
+- 🔒 **Cryptographic HMAC-SHA256 Cursors**: Tamper-proof, constant-time verified cursors with sub-microsecond codec overhead (< 0.5 μs; `478.51 ns` decode).
 - ⏱️ **TTL & Replay Attack Defense**: Built-in cursor expiration, clock-skew tolerance, and distributed nonce stores (`ICursorReplayStore`) for Redis.
 - 🚀 **Zero-Allocation Batch Streaming**: Continuous ETL streaming of millions of records via `IAsyncEnumerable<T>` with $O(1)$ memory consumption.
 - 🛡️ **Count-Less Offset Optimization**: $N+1$ lookahead probing eliminating `COUNT(*)` execution on high-throughput endpoints.
 - 🔍 **Dynamic Filter & Sort DSL**: URL filter expressions compiled to expression trees with field aliasing (`[Filterable(Name)]`) and custom operators (`IFilterOperatorProvider<T>`).
-- 🏛️ **FNV-1a Schema Fingerprints**: Cross-pod schema validation ensuring seamless zero-downtime rolling deployments (ADR-0007).
+- 🏛️ **FNV-1a Schema Fingerprints**: Cross-pod schema validation supporting zero-downtime rolling deployments (ADR-0007).
 - 📦 **Native AOT & Trimming Ready**: Compile-time decoder generators and AOT-safe filter interfaces (`IFilterProvider<T>`).
 - 📊 **Built-In OpenTelemetry Observability**: Native `System.Diagnostics.Metrics` counters and histograms for query volumes, page sizes, and cursor error rates.
-- 🛡️ **Compile-Time Roslyn Diagnostics**: Custom analyzers (`PAG002`–`PAG008`) preventing unsorted queries, sort conflicts, and insecure cursor encoders.
+- 🛡️ **Compile-Time Roslyn Diagnostics**: Custom diagnostics (`PAG001` Error in `SourceGenerators`; `PAG002`–`PAG008` in `Analyzers`) preventing unsupported cursor types, unsorted queries, sort conflicts, and insecure cursor encoders.
 - 🌐 **Multi-Storage Uniformity**: Consistent fluent API across EF Core, Dapper, LinqToDB, MongoDB, Azure Cosmos DB, Elasticsearch, gRPC, Blazor, and GraphQL Relay.
 
 ---
@@ -144,13 +149,13 @@ Naïve cursor implementations serialize internal database identifiers into plain
 | [`EricksonLopez.Pagination.Grpc`](https://www.nuget.org/packages/EricksonLopez.Pagination.Grpc) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Pagination.Grpc?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Pagination.Grpc) | Google Protobuf message converters and gRPC pagination contracts |
 | [`EricksonLopez.Pagination.OpenApi`](https://www.nuget.org/packages/EricksonLopez.Pagination.OpenApi) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Pagination.OpenApi?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Pagination.OpenApi) | Swagger / OpenAPI schema transformers and parameter operation filters |
 | [`EricksonLopez.Pagination.SourceGenerators`](https://www.nuget.org/packages/EricksonLopez.Pagination.SourceGenerators) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Pagination.SourceGenerators?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Pagination.SourceGenerators) | Roslyn source generator emitting compile-time Native AOT cursor decoders |
-| [`EricksonLopez.Pagination.Analyzers`](https://www.nuget.org/packages/EricksonLopez.Pagination.Analyzers) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Pagination.Analyzers?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Pagination.Analyzers) | Roslyn diagnostic analyzers (`PAG002`–`PAG008`) catching pagination errors at build time |
+| [`EricksonLopez.Pagination.Analyzers`](https://www.nuget.org/packages/EricksonLopez.Pagination.Analyzers) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Pagination.Analyzers?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Pagination.Analyzers) | Roslyn diagnostic analyzers (`PAG002`–`PAG008`, alongside `PAG001` in `SourceGenerators`) catching pagination errors at build time |
 
 ---
 
 ## 📚 Documentation
 
-> 🌐 **Official Documentation Hub:** [https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs)
+> 🌐 **Official Documentation Hub:** [https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | **Portal:** [Library Landing](https://ericksonlopez.dev/libraries/pagination/) · [Conceptual Docs](https://ericksonlopez.dev/docs/pagination/) · [API Reference](https://ericksonlopez.dev/api-reference/pagination/)
 
 ### 🎓 Interactive Guides & Production Recipes
 
@@ -172,11 +177,13 @@ Naïve cursor implementations serialize internal database identifiers into plain
 - [**Multi-Engine Benchmark Suite**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/benchmark.md) — BenchmarkDotNet results across 1M and 10M row datasets in PostgreSQL, SQL Server, and SQLite.
 - [**Feature Matrix & Competitive Analysis**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/feature-matrix.md) — In-depth technical comparison vs MR.EFCore.Keyset, Gridify, X.PagedList, and Sieve.
 - [**Quality Gates & Governance**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/quality-gates.md) — Roslyn analyzers, SonarQube rules, 100% mutation testing with Stryker.NET, and Coverlet policies.
-- [**API Reference**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/api-reference.md) — Complete public API surface reference, extension methods, and type contracts.
-- [**API Inventory**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/api-inventory.md) — Comprehensive member-by-member signature audit and type classifications.
-- [**Performance Tuning Guide**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/performance-guide.md) — Indexing strategies, zero-allocation tips, and lazy projection mappings.
+- [**API Reference**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/api-reference.md) — Complete Microsoft Learn-grade public API surface reference across all 17 packages.
+- [**API Inventory**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/api-inventory.md) — Comprehensive 9-column AST signature inventory ([Showcase Inventory](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/showcase/api-inventory.md)).
+- [**Functional Map**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/showcase/functional-map.md) — Archetype II invariant axes, transition contracts, and Mermaid 12 flow diagrams.
+- [**Executable Showcase**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/samples/EricksonLopez.Pagination.Showcase/Program.cs) — Progressive 12-level (`Level 00`–`Level 11`) runnable reference suite (`dotnet run --project samples/EricksonLopez.Pagination.Showcase -c Release -- --all`).
+- [**Performance Tuning Guide**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/performance.md) — Indexing strategies, zero-allocation tips, and lazy projection mappings.
 - [**CI/CD Pipeline Specifications**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/ci-cd-pipelines.md) — GitHub Actions workflows, AOT smoke tests, SBOM generation, and NuGet signing.
-- [**Migration Guide**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/migration-guide.md) — Step-by-step upgrade instructions, breaking change logs, and contract migration paths.
+- [**Migration Guide (v3.0.0)**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/migration-v3.md) — Step-by-step upgrade instructions, breaking change logs, and contract migration paths.
 - [**Testing Roadmap**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/testing-roadmap.md) — Property-based testing invariants, concurrency stress tests, and mutation suites.
 - [**Troubleshooting Guide**](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/troubleshooting.md) — Deep-dive solutions for common errors, cursor expiration, and index misalignment.
 
@@ -242,10 +249,10 @@ dotnet add package EricksonLopez.Pagination.Result
 
 ### 4. Compile-Time Tooling & Diagnostics
 ```bash
-# Native AOT Cursor Decoder Generator (Development dependency)
+# Native AOT Cursor Decoder Generator (`PAG001` Error, Development dependency)
 dotnet add package EricksonLopez.Pagination.SourceGenerators
 
-# Roslyn Diagnostic Analyzers PAG002-PAG008 (Development dependency)
+# Roslyn Diagnostic Analyzers `PAG002`–`PAG008` (Development dependency)
 dotnet add package EricksonLopez.Pagination.Analyzers
 ```
 
@@ -254,7 +261,7 @@ dotnet add package EricksonLopez.Pagination.Analyzers
 ## 🚀 Quick Start
 
 ### 1. Service Registration & Cryptographic Configuration
-Configure pagination services in `Program.cs`. `AddPagination()` uses `HmacCursorEncoder` **by default** — if no key is configured, a deterministic development key is used automatically with a startup warning. For production, supply your own key and TTL:
+Configure pagination services in `Program.cs`. `AddPagination()` uses `HmacCursorEncoder` **by default** — in Development/Testing (or when `PaginationCoreOptions.AllowDevelopmentDefaultInProduction = true`), a deterministic development key is used automatically with a startup warning if no key is configured; in **Production (v3.0.0+)**, `AddPagination()` fails closed on startup with an `InvalidOperationException` unless a key >= 32 bytes is supplied:
 
 ```csharp
 using EricksonLopez.Pagination;
@@ -390,20 +397,46 @@ app.MapPost("/api/products/export", async (
 ## 💡 Core Use Cases
 
 ### Use Case 1: Clean Architecture / CQRS Handlers
-Encapsulate paginated data access in CQRS Query Handlers using MediatR and explicit return types:
+Encapsulate paginated data access in CQRS Query Handlers using `EricksonLopez.Mediator` and explicit return types:
 
 ```csharp
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Mediator;
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.AspNetCore;
+using EricksonLopez.Pagination.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+public sealed record ProductDto(Guid Id, string Name, decimal Price, DateTimeOffset CreatedAt);
+
+public sealed class ProductEntity
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public decimal Price { get; init; }
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+public interface IProductsDbContext
+{
+    DbSet<ProductEntity> Products { get; }
+}
+
 public sealed record GetProductsQuery(
     CursorPaginationParameters Cursor,
-    FilterParameters Filter) : IRequest<CursorPagedResponse<ProductDto>>;
+    FilterParameters Filter) : IQuery<CursorPagedResponse<ProductDto>>;
 
-public sealed class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, CursorPagedResponse<ProductDto>>
+public sealed class GetProductsQueryHandler : IQueryHandler<GetProductsQuery, CursorPagedResponse<ProductDto>>
 {
-    private readonly AppDbContext _db;
+    private readonly IProductsDbContext _db;
 
-    public GetProductsQueryHandler(AppDbContext db) => _db = db;
+    public GetProductsQueryHandler(IProductsDbContext db) => _db = db;
 
-    public async Task<CursorPagedResponse<ProductDto>> Handle(GetProductsQuery query, CancellationToken ct)
+    public async ValueTask<CursorPagedResponse<ProductDto>> Handle(GetProductsQuery query, CancellationToken cancellationToken)
     {
         var page = await _db.Products
             .AsNoTracking()
@@ -411,7 +444,7 @@ public sealed class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, 
             .Keyset(query.Cursor)
             .Descending(p => p.CreatedAt)
             .Ascending(p => p.Id)
-            .ToCursorPagedListAsync(ct);
+            .ToCursorPagedListAsync(cancellationToken: cancellationToken);
 
         return page.Map(p => new ProductDto(p.Id, p.Name, p.Price, p.CreatedAt))
                    .ToCursorPagedResponse(p => $"{p.CreatedAt:O}|{p.Id}");
@@ -419,7 +452,7 @@ public sealed class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, 
 }
 ```
 
-> **Tip:** Replace `.Map(...)` with `.LazyMap(...)` to defer DTO projection until JSON serialization time, eliminating the intermediate `ProductDto[]` allocation for high-throughput endpoints. See [PagedListExtensions.LazyMap](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/api-reference.md#lazymap) and the [Performance Guide](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/performance-guide.md).
+> **Tip:** Replace `.Map(...)` with `.LazyMap(...)` to defer DTO projection until JSON serialization time, eliminating the intermediate `ProductDto[]` allocation for high-throughput endpoints. See [PagedListExtensions.LazyMap](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/api-reference.md#lazymap) and the [Performance Guide](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/performance.md).
 
 ### Use Case 2: Multi-Column Keyset Pagination with Dapper
 Execute raw SQL keyset queries with `DapperKeysetBuilder<T>` supporting multiple dialects and typed cursor encoding:
@@ -468,7 +501,7 @@ app.MapGet("/api/secure-transactions", async (
         var page = await db.Transactions
             .Keyset(cursor)
             .Ascending(t => t.Id)
-            .ToCursorPagedListAsync(ct);
+            .ToCursorPagedListAsync(cancellationToken: ct);
 
         return Results.Ok(page.ToCursorPagedResponse(t => t.Id));
     }
@@ -499,7 +532,7 @@ app.MapGet("/api/v2/orders", async (
             .Ascending(o => o.TenantId)
             .Descending(o => o.CreatedAt)
             .Ascending(o => o.Id)
-            .ToCursorPagedListAsync(ct);
+            .ToCursorPagedListAsync(cancellationToken: ct);
 
         return Results.Ok(page.ToCursorPagedResponse(o => $"{o.TenantId}|{o.CreatedAt:O}|{o.Id}"));
     }
@@ -546,10 +579,10 @@ public async Task ProcessOrdersInParallelAsync(
         while (hasMore)
         {
             var page = await workerDb.Orders
-                .Where(o => o.Id >= partition.MinKey && o.Id <= partition.MaxKey)
+                .Where(o => o.Id >= partition.LowerBound && o.Id <= partition.UpperBound)
                 .Keyset(workerCursor)
                 .Ascending(o => o.Id)
-                .ToCursorPagedListAsync(token);
+                .ToCursorPagedListAsync(cancellationToken: token);
 
             // ICursorPagedList<T> implements IReadOnlyList<T> — enumerate directly
             await ProcessBatchAsync(page, token);
@@ -605,7 +638,7 @@ api.MapGet("/customers", async (
     AppDbContext db,
     CancellationToken ct) =>
 {
-    var page = await db.Customers.OrderBy(c => c.Id).ToPagedListAsync(pagination, ct);
+    var page = await db.Customers.OrderBy(c => c.Id).ToPagedListAsync(pagination, cancellationToken: ct);
     return Results.Ok(page.ToPagedResponse());
 });
 ```
@@ -649,17 +682,17 @@ builder.Services.AddOpenTelemetry()
 For trimmed and Native AOT applications, register the generated `PaginationJsonSerializerContext`:
 
 ```csharp
-[JsonSerializable(typeof(PagedResponse<ProductDto>))]
-[JsonSerializable(typeof(CursorPagedResponse<ProductDto>))]
-internal partial class AppJsonSerializerContext : JsonSerializerContext
-{
-}
-
 // Program.cs
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonSerializerContext.Default);
 });
+
+[JsonSerializable(typeof(PagedResponse<ProductDto>))]
+[JsonSerializable(typeof(CursorPagedResponse<ProductDto>))]
+internal partial class AppJsonSerializerContext : JsonSerializerContext
+{
+}
 ```
 
 ### GraphQL Relay Connection Compliance
@@ -674,7 +707,7 @@ app.MapGet("/graphql/products", async (
     var pagedList = await db.Products
         .Keyset(cursor)
         .Ascending(p => p.Id)
-        .ToCursorPagedListAsync(ct);
+        .ToCursorPagedListAsync(cancellationToken: ct);
 
     // Yields Connection<Product> containing Edges, PageInfo (HasNextPage, EndCursor), and Nodes
     Connection<Product> connection = pagedList.ToRelayConnection(p => p.Id.ToString(CultureInfo.InvariantCulture));
@@ -683,21 +716,22 @@ app.MapGet("/graphql/products", async (
 });
 ```
 
-### Roslyn Diagnostic Analyzers
-The `EricksonLopez.Pagination.Analyzers` package enforces pagination invariants at compile time:
+### Roslyn Diagnostic Analyzers & Source Generator Diagnostics
+The `EricksonLopez.Pagination.Analyzers` package (`PAG002`–`PAG008`) and `EricksonLopez.Pagination.SourceGenerators` package (`PAG001`) enforce pagination and AOT invariants at compile time:
 
 > [!NOTE]
 > None of these diagnostics provide an automatic Roslyn **CodeFix** (quick-fix lightbulb). All resolutions listed below are **manual** code changes the developer must apply.
 
-| Diagnostic ID | Severity | Category | Description | CodeFix | Resolution |
+| Diagnostic ID | Severity | Package / Category | Description | CodeFix | Resolution |
 |---|---|---|---|:---:|---|
-| **PAG002** | Warning | Usage | Missing `OrderBy` before `ToPagedListAsync` causing non-deterministic results | ❌ None | Add `.OrderBy(x => x.Id)` before calling `ToPagedListAsync` |
-| **PAG003** | Warning | Usage | Unexpected `OrderBy` before `ToCursorPagedListAsync` | ❌ None | Remove `OrderBy` and use `.Keyset().Ascending()` |
-| **PAG004** | Warning | Usage | Calling `OrderBy` before `Keyset()` causes duplicate SQL `ORDER BY` clauses | ❌ None | Remove preceding `OrderBy` calls |
-| **PAG005** | Info | Performance | Runtime cursor reflection detected in Native AOT project | ❌ None | Install `EricksonLopez.Pagination.SourceGenerators` |
-| **PAG006** | Warning | Security | `ToCursorPagedListAsync` called — verify that `HmacCursorEncoder` is configured in `AddPagination()` (suppress if already configured) | ❌ None | Configure `HmacCursorEncoder` with a secret key in `AddPagination()` or suppress with `#pragma warning disable PAG006` |
-| **PAG007** | Warning | Performance | `KeysetBuilder<T>` chain has more than 5 columns | ❌ None | Consolidate composite keys or use a single unique tiebreaker column |
-| **PAG008** | Warning | Security | Explicit instantiation of insecure `Base64CursorEncoder` | ❌ None | Replace with `HmacCursorEncoder` |
+| **PAG001** | **Error** | `SourceGenerators` / Usage | Unsupported Cursor Key Type — The cursor key type must implement `IParsable<T>` or expose a valid `Parse`/`TryParse` method | ❌ None | Implement `IParsable<T>` or expose a static `Parse`/`TryParse(string, ...)` method on the cursor key type |
+| **PAG002** | Warning | `Analyzers` / Usage | Missing `OrderBy` before `ToPagedListAsync` causing non-deterministic results | ❌ None | Add `.OrderBy(x => x.Id)` before calling `ToPagedListAsync` |
+| **PAG003** | Warning | `Analyzers` / Usage | Unexpected `OrderBy` before `ToCursorPagedListAsync` | ❌ None | Remove `OrderBy` and use `.Keyset().Ascending()` |
+| **PAG004** | Warning | `Analyzers` / Usage | Calling `OrderBy` before `Keyset()` causes duplicate SQL `ORDER BY` clauses | ❌ None | Remove preceding `OrderBy` calls |
+| **PAG005** | Info | `Analyzers` / Performance | Runtime cursor reflection detected in Native AOT project | ❌ None | Install `EricksonLopez.Pagination.SourceGenerators` |
+| **PAG006** | Warning | `Analyzers` / Security | `ToCursorPagedListAsync` called without an explicit secure `ICursorEncoder` (automatically suppressed when a non-development `Abstractions.ICursorEncoder` is passed) | ❌ None | Pass an explicit secure `ICursorEncoder`, configure `HmacCursorEncoder` with a secret key in `AddPagination()`, or suppress with `#pragma warning disable PAG006` |
+| **PAG007** | Warning | `Analyzers` / Performance | `KeysetBuilder<T>` chain has more than 5 columns | ❌ None | Consolidate composite keys or use a single unique tiebreaker column |
+| **PAG008** | Warning | `Analyzers` / Security | Explicit use of insecure `Base64CursorEncoder` or `HmacCursorEncoder.DevelopmentDefault` | ❌ None | Replace with `HmacCursorEncoder` configured with a 32+ byte secret key |
 
 ---
 
@@ -758,51 +792,50 @@ dotnet stryker
 
 ## ⚡ Performance Benchmarks
 
-> **Environment:** AMD Ryzen 7 9800X3D (8C/8T @ 4.70 GHz), Windows 11 (10.0.26200.9168/25H2), .NET 10.0.10 Release, BenchmarkDotNet v0.15.8
+> **Environment:** 12th Gen Intel Core i7-12700K 3.60 GHz (20 logical / 12 physical cores), Windows 11, .NET 10.0.14 (SDK 10.0.403) Release, BenchmarkDotNet v0.15.8 (`ShortRun`, `InProcessEmitToolchain`, `[MemoryDiagnoser]`). Raw JSON exports archived in `benchmark-results-raw.json`.
 
 ### 1. Deep Pagination Scaling (1,000,000 Rows in PostgreSQL 16)
-Fetching `PageSize = 100` at depths of Page 1, Page 100, and Page 10,000:
+Fetching `PageSize = 100` at depths of Page 1, Page 100, and Page 10,000 (`EFCoreDeepPaginationBenchmarks` + `KeysetPaginationBenchmark`):
 
 | Method | Target Page (Rows Skipped) | Mean Latency | Median Latency | Allocated | Speedup vs Offset |
 |---|---|---:|---:|---:|---:|
-| **Offset Baseline** | Page 1 (0 rows) | 17.07 ms | 15.21 ms | 46.61 KB | 1.0x (Baseline) |
-| **Keyset (EricksonLopez)** | Page 1 (0 rows) | **8.85 ms** | **7.18 ms** | 54.61 KB | **2.1x faster** |
-| **Offset Baseline** | Page 100 (9,900 rows) | 13.68 ms | 13.16 ms | 47.55 KB | 1.0x (Baseline) |
-| **Keyset (EricksonLopez)** | Page 100 (9,900 rows) | **2.34 ms** | **1.88 ms** | 57.05 KB | **7.0x faster** |
-| **Offset Baseline** | Page 10,000 (999,900 rows) | 93.76 ms | 82.02 ms | 47.39 KB | 1.0x (Baseline) |
-| **Keyset (EricksonLopez)** | Page 10,000 (999,900 rows) | **12.03 ms** | **9.72 ms** | 52.61 KB | **8.4x faster** |
+| **Offset Baseline** | Page 1 (0 rows) | 13.001 ms | 12.972 ms | 52.53 KB | 1.0x (Baseline) |
+| **Keyset (EricksonLopez)** | Page 1 (0 rows) | **1.407 ms** | **1.417 ms** | 59.55 KB | **9.2x faster** |
+| **Offset Baseline** | Page 100 (9,900 rows) | 14.046 ms | 14.099 ms | 52.98 KB | 1.0x (Baseline) |
+| **Keyset (EricksonLopez)** | Page 100 (9,900 rows) | **1.458 ms** | **1.435 ms** | 59.17 KB | **9.6x faster** |
+| **Offset Baseline** | Page 10,000 (999,900 rows) | 64.804 ms | 64.387 ms | 53.32 KB | 1.0x (Baseline) |
+| **Keyset (EricksonLopez)** | Page 10,000 (999,900 rows) | **1.381 ms** | **1.341 ms** | 59.45 KB | **46.9x faster** |
 
-*Note: Keyset measurements include end-to-end HMAC-SHA256 signature verification, constant-time validation, query compilation, entity materialization, and cursor token generation.*
+*Note: Keyset measurements include end-to-end HMAC-SHA256 cursor decoding (`M|v2|`), constant-time verification, FNV-1a schema fingerprint checks, EF Core query execution, and next/previous cursor token generation.*
 
-### 2. Keyset Scalability up to 10 Million Rows
-Benchmarking keyset seeks across database datasets scaling up to 10,000,000 rows in PostgreSQL:
+### 2. PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` — B-Tree Index Seek Proof (ADR-0019)
+Verified directly against a 1,000,000-row PostgreSQL 16 table with composite index `"IX_Products_CreatedAt_Id"`:
 
-| Benchmark Operation | Dataset Depth (Rows Skipped) | Mean Latency | Median Latency | Allocated | Asymptotic Scaling |
-|---|---:|---:|---:|---:|:---:|
-| `Keyset_Page1` | 0 | 3.75 ms | 2.12 ms | 48.57 KB | $O(\log N)$ |
-| `Keyset_Depth_100K` | 100,000 | **2.05 ms** | **1.76 ms** | 21.43 KB | **Flat $O(\log N)$** |
-| `Keyset_Depth_1M` | 1,000,000 | **2.23 ms** | **1.70 ms** | 21.39 KB | **Flat $O(\log N)$** |
-| `Keyset_Depth_10M` | 10,000,000 | **1.69 ms** | **1.61 ms** | 21.57 KB | **Flat $O(\log N)$** |
-| `Offset_Depth_100K` | 100,000 | 5.94 ms | 5.44 ms | 18.75 KB | $O(N)$ Degraded |
-| `Offset_Depth_1M` | 1,000,000 | 6.04 ms | 5.52 ms | 18.69 KB | $O(N)$ Degraded |
+| Query Strategy | Query Plan Behavior | Shared Buffer Hits | Rows Discarded | Execution Time |
+|---|---|---:|---:|---:|
+| **Keyset w/ ADR-0019 Bounding** | `Index Cond: ("CreatedAt" >= ...)` B-Tree Seek | **104** | **0** | **0.132 ms** |
+| Keyset w/o Bounding (`OR` only) | Index scan w/ filter-only predicate | 240,224 | 238,933 | 87.875 ms |
+| `OFFSET 999900 LIMIT 100` | Full leading index walk & discard | 1,004,879 | 999,900 | 384.586 ms |
 
-### 3. Cryptographic Cursor Codec Benchmark (< 0.4 μs)
-In-memory microbenchmark isolating cursor signing, decoding, and tamper detection:
+### 3. Cryptographic Cursor Codec Benchmark (< 0.5 us)
+In-memory microbenchmark (`CursorCodecBenchmark`) isolating v3.0.0 cursor encoding, HMAC-SHA256 signing, and tamper detection:
 
-| Operation | Unsecured Base64 | HMAC-SHA256 Signed | HMAC + TTL Expiration | Allocated | Security Guarantee |
+| Operation | Unsecured Base64 | HMAC-SHA256 Signed | HMAC + TTL Expiration | Base64 / HMAC Allocated | Security Guarantee |
 |---|---:|---:|---:|---:|---|
-| **Single-Column Encode** | 327.1 ns | **259.9 ns** | 347.9 ns | 448–520 B | 🔒 HMAC-SHA256 Authenticated |
-| **Single-Column Decode** | 445.0 ns | **364.6 ns** | 394.6 ns | 208–304 B | 🔒 Signature & TTL Verified |
-| **Multi-Column Encode** | 347.0 ns | **272.9 ns** | 358.1 ns | 680 B | 🔒 Multi-Column Authenticated |
-| **Multi-Column Decode** | 441.9 ns | **379.7 ns** | 402.3 ns | 416 B | 🔒 Multi-Column Verified |
+| **Single-Column Encode** | 12.61 ns | 340.31 ns | 367.36 ns | 40 B / 496–576 B | 🔒 HMAC-SHA256 Authenticated |
+| **Single-Column Decode** | 20.74 ns | 478.51 ns | 498.85 ns | 40 B / 184–208 B | 🔒 Signature & TTL Verified |
+| **Multi-Column Encode** | 22.72 ns | 362.54 ns | — | 136 B / 816 B | 🔒 Multi-Column Authenticated |
+| **Multi-Column Decode** | 34.01 ns | 497.23 ns | — | 104 B / 344 B | 🔒 Multi-Column Verified |
+
+*HMAC-SHA256 signing adds ~0.33–0.47 μs per cursor operation (< 0.12% of a ~0.9–1.4 ms database round-trip).*
 
 ### 4. Dynamic Filter AST Compilation & Cache Benchmark
-Measuring `FilterExpression.Build<T>()` parsing DSL strings (`name~=phone,price>=100`):
+Measuring `FilterExpression.Build<T>()` parsing DSL strings (`Name~=Product,Price>=100`):
 
 | Method | Mean Latency | Gen0 / 1k Ops | Allocated | Speedup |
 |---|---:|---:|---:|---:|
-| **Cached Execution (Warm)** | **32.64 ns** | 0.0035 | **176 B** | **25.5x faster** |
-| **First Compilation (Cold)** | 833.34 ns | 0.0381 | 2,064 B | Baseline |
+| **Cached Execution (Warm)** | **32.68 ns** | 0.0085 | **112 B** | **37.9x faster** |
+| **First Compilation (Cold)** | 1,237.90 ns | 0.1526 | 2,008 B | Baseline |
 
 ### 5. Provider Comparison vs Alternatives
 
@@ -815,9 +848,9 @@ Measuring `FilterExpression.Build<T>()` parsing DSL strings (`name~=phone,price>
 | **Count-less Offset ($N+1$)** | ✅ **Native** | ❌ None | ❌ None | ❌ None | ❌ None |
 | **Dynamic Filter/Sort DSL** | ✅ **Native AST** | ❌ None | ✅ Native | ❌ None | ✅ String |
 | **Dapper / Raw SQL Keyset** | ✅ **Native** | ❌ None | ❌ None | ❌ None | ❌ None |
-| **Native AOT & Trimming** | ✅ **Full (SrcGen)** | ⚠️ Partial | ⚠️ Partial | ❌ None | ❌ None |
+| **Native AOT & Trimming** | ⚠️ **Partial (Core Full; ORMs Excluded)** | ⚠️ Partial | ⚠️ Partial | ❌ None | ❌ None |
 | **Blazor Component** | ✅ **Native** | ❌ None | ❌ None | ✅ HTML/Tag | ❌ None |
-| **Roslyn Analyzers** | ✅ **PAG002–PAG008** | ❌ None | ❌ None | ❌ None | ❌ None |
+| **Roslyn Analyzers** | ✅ **PAG001 (Error) + PAG002–PAG008** | ❌ None | ❌ None | ❌ None | ❌ None |
 
 ---
 
@@ -825,25 +858,25 @@ Measuring `FilterExpression.Build<T>()` parsing DSL strings (`name~=phone,price>
 
 ### Target Frameworks & Native AOT Compatibility
 
-| Package | .NET 8.0 LTS | .NET 9.0 STS | .NET 10.0 | NativeAOT | Trimmable | Notes |
-|---|:---:|:---:|:---:|:---:|:---:|---|
-| `EricksonLopez.Pagination.Abstractions` | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | Zero-dependency contracts and attributes |
-| `EricksonLopez.Pagination` (Core) | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | Core encoders, HMAC signing, and collections |
-| `EricksonLopez.Pagination.EntityFrameworkCore` | ✅ | ✅ | ✅ | ⚠️ With SrcGen | ✅ | Keyset queries and dynamic filter/sort DSL |
-| `EricksonLopez.Pagination.AspNetCore` | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | Minimal APIs, model binders, and ETag caching |
-| `EricksonLopez.Pagination.Dapper` | ✅ | ✅ | ✅ | ⚠️ Direct SQL | ⚠️ | Raw SQL multi-dialect keyset execution |
-| `EricksonLopez.Pagination.LinqToDB` | ✅ | ✅ | ✅ | ❌ Reflection | ❌ | LinqToDB queryable provider extensions |
-| `EricksonLopez.Pagination.MongoDB` | ✅ | ✅ | ✅ | ⚠️ Direct Driver | ⚠️ | Official MongoDB C# driver extensions |
-| `EricksonLopez.Pagination.Cosmos` | ✅ | ✅ | ✅ | ⚠️ Direct Driver | ⚠️ | Azure Cosmos DB continuation tokens |
-| `EricksonLopez.Pagination.Elasticsearch` | ✅ | ✅ | ✅ | ⚠️ Direct Driver | ⚠️ | Elasticsearch 8.x search_after cursor |
-| `EricksonLopez.Pagination.Redis` | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | Distributed nonce replay store |
-| `EricksonLopez.Pagination.Relay` | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | GraphQL Relay Cursor Connections spec |
-| `EricksonLopez.Pagination.Result` | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | Railway-Oriented Programming integration |
-| `EricksonLopez.Pagination.Blazor` | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | Headless `<PagedListPager>` Razor component |
-| `EricksonLopez.Pagination.Grpc` | ✅ | ✅ | ✅ | ✅ Fully AOT | ✅ | Protobuf message converters and contracts |
-| `EricksonLopez.Pagination.OpenApi` | ✅ | ✅ | ✅ | ⚠️ Reflection | ⚠️ | Swagger / OpenAPI schema transformers |
-| `EricksonLopez.Pagination.SourceGenerators` | ❌ | ❌ | ❌ | N/A | N/A | Roslyn source generator (.NET Standard 2.0) |
-| `EricksonLopez.Pagination.Analyzers` | ❌ | ❌ | ❌ | N/A | N/A | Roslyn diagnostic analyzer (.NET Standard 2.0) |
+| Package | Target Framework | NativeAOT | Trimmable | Notes |
+|---|:---:|:---:|:---:|---|
+| `EricksonLopez.Pagination.Abstractions` | `net10.0` | ✅ Fully AOT | ✅ | Zero-dependency contracts and attributes |
+| `EricksonLopez.Pagination` (Core) | `net10.0` | ✅ Fully AOT | ✅ | Core encoders, HMAC signing, and collections |
+| `EricksonLopez.Pagination.EntityFrameworkCore` | `net10.0` | ❌ (`IsAotCompatible=false`) | ❌ | Keyset queries (`EX-AOT-PARTIAL`; use `[GenerateFilterProvider]` for AOT-safe filter providers) |
+| `EricksonLopez.Pagination.AspNetCore` | `net10.0` | ⚠️ Minimal APIs | ⚠️ | Minimal APIs & `IParsable<T>` verified NativeAOT; MVC `PaginationParametersModelBinderProvider` uses `BinderTypeModelBinder` (`EX-AOT-PARTIAL`) |
+| `EricksonLopez.Pagination.Dapper` | `net10.0` | ❌ (`IsAotCompatible=false`) | ❌ | `Dapper.SqlMapper` uses `Reflection.Emit`; `CursorSqlBuilder` and `SqlStatementAnalyzer` are pure string/SQL (`EX-AOT-PARTIAL`) |
+| `EricksonLopez.Pagination.LinqToDB` | `net10.0` | ❌ (`IsAotCompatible=false`) | ❌ | LinqToDB queryable provider extensions |
+| `EricksonLopez.Pagination.MongoDB` | `net10.0` | ❌ (`IsAotCompatible=false`) | ❌ | Official MongoDB C# driver extensions |
+| `EricksonLopez.Pagination.Cosmos` | `net10.0` | ❌ (`IsAotCompatible=false`) | ❌ | Azure Cosmos DB continuation tokens |
+| `EricksonLopez.Pagination.Elasticsearch` | `net10.0` | ❌ (`IsAotCompatible=false`) | ❌ | Elasticsearch 8.x `search_after` cursor |
+| `EricksonLopez.Pagination.Redis` | `net10.0` | ✅ Fully AOT | ✅ | Distributed nonce replay store |
+| `EricksonLopez.Pagination.Relay` | `net10.0` | ✅ Fully AOT | ✅ | GraphQL Relay Cursor Connections spec |
+| `EricksonLopez.Pagination.Result` | `net10.0` | ✅ Fully AOT | ✅ | Railway-Oriented Programming integration (`IsAotCompatible=true`, `IsTrimmable=true` on `net10.0`) |
+| `EricksonLopez.Pagination.Blazor` | `net10.0` | ✅ Fully AOT | ✅ | Headless `<PagedListPager>` Razor component |
+| `EricksonLopez.Pagination.Grpc` | `net10.0` | ✅ Fully AOT | ✅ | Protobuf message converters and contracts |
+| `EricksonLopez.Pagination.OpenApi` | `net10.0` | ❌ (`IsAotCompatible=false`) | ❌ | OpenAPI schema transformers (`Swashbuckle` / `Microsoft.AspNetCore.OpenApi`) |
+| `EricksonLopez.Pagination.SourceGenerators` | `netstandard2.0` | N/A | N/A | Roslyn source generator (.NET Standard 2.0 exclusively for compiler host) |
+| `EricksonLopez.Pagination.Analyzers` | `netstandard2.0` | N/A | N/A | Roslyn diagnostic analyzer (.NET Standard 2.0 exclusively for compiler host) |
 
 ### Database Dialects & Storage Provider Support
 
@@ -853,7 +886,7 @@ Measuring `FilterExpression.Build<T>()` parsing DSL strings (`name~=phone,price>
 | **SQL Server 2016+** | ✅ `OFFSET FETCH` | ✅ Clustered Index Seek | ✅ `sys.partitions` | ✅ Up to 16 cols | ✅ `IAsyncEnumerable` |
 | **MySQL 8.0+ / MariaDB** | ✅ `LIMIT OFFSET` | ✅ Index Seek | ❌ Fallback exact | ✅ Up to 16 cols | ✅ `IAsyncEnumerable` |
 | **SQLite 3.30+** | ✅ `LIMIT OFFSET` | ✅ B-Tree Index Seek | ❌ Fallback exact | ✅ Up to 16 cols | ✅ `IAsyncEnumerable` |
-| **Oracle 12c+** | ✅ `OFFSET ROWS` | ✅ Index Seek | ❌ Fallback exact | ✅ Up to 16 cols | ✅ `IAsyncEnumerable` |
+| **Oracle 12c+** | ✅ `OFFSET ROWS` | ✅ Index Seek | ✅ `ALL_TABLES` stats | ✅ Up to 16 cols | ✅ `IAsyncEnumerable` |
 | **MongoDB 6.0+** | ✅ `Skip().Limit()` | ✅ `ObjectId` / Field Seek | ❌ Exact count | ✅ Composite Sort | ✅ `IAsyncEnumerable` |
 | **Azure Cosmos DB** | ❌ Continuation | ✅ Continuation Tokens | ❌ Exact count | ❌ Single Token | ✅ Change Feed |
 | **Elasticsearch 8.x** | ✅ `from / size` | ✅ `search_after` | ✅ Approximate hits | ✅ Multi-field Sort | ✅ Scroll / Search |
@@ -862,13 +895,13 @@ Measuring `FilterExpression.Build<T>()` parsing DSL strings (`name~=phone,price>
 
 | Domain Scenario / Exception | HTTP Status | Problem Type URI | Description |
 |---|:---:|---|---|
-| `InvalidPaginationCursorException` | **400 Bad Request** | `https://tools.ietf.org/html/rfc7231#section-6.5.1` | Cursor signature verification failed, corrupted payload, or schema mismatch |
-| `ExpiredPaginationCursorException` | **410 Gone** | `https://tools.ietf.org/html/rfc7231#section-6.5.9` | Cursor TTL timestamp exceeded expiration window; client must restart feed |
-| `ReplayedPaginationCursorException` | **409 Conflict** | `https://tools.ietf.org/html/rfc7231#section-6.5.8` | Cursor nonce was already consumed in distributed store (`ICursorReplayStore`) |
-| Page Size Limit Violation (`pageSize > maxPageSize`) | **400 Bad Request** | `https://tools.ietf.org/html/rfc7231#section-6.5.1` | Requested page size exceeds server configured `MaxPageSize` threshold |
+| `InvalidPaginationCursorException` | **400 Bad Request** | `https://tools.ietf.org/html/rfc9110#section-15.5.1` | Cursor signature verification failed, corrupted payload, or schema mismatch |
+| `ExpiredPaginationCursorException` | **410 Gone** | `https://tools.ietf.org/html/rfc9110#section-15.5.11` | Cursor TTL timestamp exceeded expiration window; client must restart feed |
+| `ReplayedPaginationCursorException` | **409 Conflict** | `https://tools.ietf.org/html/rfc9110#section-15.5.10` | Cursor nonce was already consumed in distributed store (`ICursorReplayStore`) |
+| Page Size Limit Violation (`pageSize > maxPageSize`) | **400 Bad Request** | `https://tools.ietf.org/html/rfc9110#section-15.5.1` | Requested page size exceeds server configured `MaxPageSize` threshold |
 | ETag Cache Match (`If-None-Match`) | **304 Not Modified** | N/A | Content hash unchanged; payload body omitted to preserve bandwidth |
 
-> 🛡️ **Target Framework & Lifecycle Policy**: First-class multi-targeting across `.NET 10` (Modern LTS), `.NET 9` (STS), and `.NET 8` (Enterprise LTS) — along with `.NET Standard 2.0` for Roslyn analyzers and source generators — is actively maintained. Full backward compatibility is guaranteed until Microsoft officially reaches End-of-Life (EOL) for .NET 8 and .NET 9 in November 2026, at which milestone the ecosystem will transition to .NET 10 and .NET 11.
+> **Target Framework & Lifecycle Policy**: Pure `.NET 10` (`net10.0` Modern LTS) runtime floor with zero legacy polyfills — Full Native AOT & trimming compliance across Core, Abstractions, Blazor, gRPC, Redis, Relay, and Result (`IsAotCompatible=true`), Partial on `AspNetCore` (`EX-AOT-PARTIAL`), explicit `IsAotCompatible=false` on reflection-dependent ORM/OpenAPI adapters, and `.NET Standard 2.0` (`netstandard2.0`) exclusively for Roslyn analyzers and incremental source generators.
 
 ---
 
@@ -883,10 +916,10 @@ flowchart TD
     Binder --> DSL["Dynamic Filter & Sort DSL\n(ApplyFilter / ApplySort)"]
     
     DSL --> ProviderChoice{"Select Data Provider"}
-    ProviderChoice -->|EF Core| EFCorePipeline["KeysetBuilder<T> / IQueryable\n(Index-Seek Bounding)"]
-    ProviderChoice -->|Dapper| DapperPipeline["DapperKeysetBuilder<T>\n(Parameterized SQL Dialect)"]
-    ProviderChoice -->|MongoDB| MongoPipeline["IFindFluent<T>\n(ObjectId Cursor Seek)"]
-    ProviderChoice -->|Cosmos / Elastic| OtherPipeline["Continuation / search_after"]
+    ProviderChoice -->|EF Core| EFCorePipeline["KeysetBuilder&lt;T&gt; / IQueryable\n(Index-Seek Bounding)"]
+    ProviderChoice -->|Dapper| DapperPipeline["DapperKeysetBuilder&lt;T&gt;\n(Parameterized SQL Dialect)"]
+    ProviderChoice -->|MongoDB| MongoPipeline["IFindFluent&lt;T&gt;\n(ObjectId Cursor Seek)"]
+    ProviderChoice -->|"Cosmos / Elastic"| OtherPipeline["Continuation / search_after"]
     
     EFCorePipeline --> Storage[("Database Storage Engine\n(PostgreSQL, SQL Server, MySQL, SQLite)")]
     DapperPipeline --> Storage
@@ -923,7 +956,7 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    [*] --> InboundToken: Client passes ?after=<cursor>
+    [*] --> InboundToken: Client passes after=cursor_token
     InboundToken --> Base64UrlSplit: Split payload and signature components
     Base64UrlSplit --> HmacVerify: Compute HMAC-SHA256 with SecretKey
     
@@ -1004,8 +1037,11 @@ stateDiagram-v2
 - 🧱 [**EricksonLopez.SharedKernel**](https://github.com/ericksonlopezf/dotnet-shared-kernel) — Foundational Domain Primitives, Specifications, and Domain Events for enterprise .NET.
 - ⚡ [**EricksonLopez.Result**](https://github.com/ericksonlopezf/dotnet-result) — High-performance, struct-based Result Pattern and Railway-Oriented Programming ecosystem.
 - 🔍 [**EricksonLopez.Specification**](https://github.com/ericksonlopezf/dotnet-specification) — Composable, AOT-first Specification Pattern for LINQ and query execution.
-- 🏢 [**EricksonLopez.MultiTenancy**](https://github.com/ericksonlopezf/dotnet-multi-tenancy) — Multi-tenant isolation, tenant resolution, and PostgreSQL Row-Level Security (RLS).
+- 📄 **EricksonLopez.Pagination** — Keyset Cursor Pagination, Dynamic Filtering, and Cryptographic Cursors *(this repository)*.
+- 🏢 [**EricksonLopez.MultiTenancy**](https://github.com/ericksonlopezf/dotnet-multitenancy) — Multi-tenant isolation, tenant resolution, and PostgreSQL Row-Level Security (RLS).
 - 🛠️ [**EricksonLopez.SqlBuilder**](https://github.com/ericksonlopezf/dotnet-sql-builder) — Zero-allocation AST-based SQL query builder for high-performance micro-ORMs.
+
+Explore the full ecosystem catalog at [ericksonlopez.dev](https://ericksonlopez.dev).
 
 ---
 
@@ -1014,7 +1050,7 @@ stateDiagram-v2
 Contributions are welcome! Follow these steps to set up your local development environment:
 
 ### Prerequisites
-- [.NET 8.0, .NET 9.0, and .NET 10.0 SDKs](https://dotnet.microsoft.com/download)
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - [Docker Desktop](https://www.docker.com/) (required for Testcontainers integration tests)
 - `dotnet-stryker` local tool (installed via `dotnet tool restore`)
 
@@ -1038,7 +1074,7 @@ dotnet test EricksonLopez.Pagination.slnx -c Release --settings .runsettings
 dotnet stryker
 ```
 
-Please review our [Contributing Guidelines](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/CONTRIBUTING.md), [Code of Conduct](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/CODE_OF_CONDUCT.md), [Security Policy](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/SECURITY.md), [Governance Model](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/GOVERNANCE.md), and [Roadmap](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/ROADMAP.md) before submitting a pull request.
+Please review our [Contributing Guidelines](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/CONTRIBUTING.md), [Code of Conduct](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/CODE_OF_CONDUCT.md), [Security Policy](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/SECURITY.md), and [Governance Model](https://github.com/ericksonlopezf/dotnet-pagination/blob/main/GOVERNANCE.md) before submitting a pull request.
 
 ---
 

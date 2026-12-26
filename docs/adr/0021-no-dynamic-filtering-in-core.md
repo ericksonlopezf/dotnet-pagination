@@ -1,7 +1,7 @@
 # ADR-0021 — No Dynamic Filtering in Core
 
 ## Status
-Accepted — August 2026
+**Superseded by ADR-0030** — `FilterExpression` resides in Core (`EricksonLopez.Pagination`) as a provider-agnostic LINQ parser, while EF Core (`ApplyFilter`) and MongoDB (`MongoQueryableFilterExtensions.ApplyFilter`) act as provider executors, complemented by `[GenerateFilterProvider]` (`FilterProviderGenerator`). *(Original August 2026 text preserved below.)*
 
 ## Date
 2026-09-04

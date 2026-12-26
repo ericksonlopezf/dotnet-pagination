@@ -18,7 +18,7 @@ namespace EricksonLopez.Pagination.MongoDB;
 /// </summary>
 public static class MongoOffsetPaginationExtensions
 {
-    // ─── Offset pagination ────────────────────────────────────────────────────
+    // Offset pagination
 
     /// <summary>
     /// Materializes the query into a <see cref="PagedList{T}"/> using offset pagination.
@@ -34,6 +34,8 @@ public static class MongoOffsetPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the paged list.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1, or the computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static async Task<IPagedList<T>> ToPagedListAsync<T>(
         this IQueryable<T> source,
         PaginationParameters parameters,
@@ -42,19 +44,26 @@ public static class MongoOffsetPaginationExtensions
         IPagedListFactory? factory = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(source);
+
+        if (maxPageSize.HasValue && maxPageSize.Value < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxPageSize), maxPageSize.Value, "maxPageSize must be greater than or equal to 1.");
+        }
+
         factory ??= DefaultPagedListFactory.Instance;
         var effectivePageSize = maxPageSize.HasValue ? Math.Min(parameters.PageSize, maxPageSize.Value) : parameters.PageSize;
-        // Stryker disable once all : Skip calculation
         long skip = ((long)parameters.Page - 1L) * effectivePageSize;
-        // Stryker disable once all : Overflow clamping on skip > int.MaxValue
-        int skipAmount = skip > int.MaxValue ? int.MaxValue : (int)skip;
+        if (skip > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
+        }
+        int skipAmount = (int)skip;
 
         if (countTotal)
         {
-            // Stryker disable once boolean
             var count = await source.LongCountAsync(cancellationToken).ConfigureAwait(false);
 
-            // Stryker disable once all : Early return optimization on count == 0
             if (count == 0)
             {
                 return factory.CreatePagedList<T>([], 0, parameters.Page, effectivePageSize, false);
@@ -64,20 +73,19 @@ public static class MongoOffsetPaginationExtensions
                 .Skip(skipAmount)
                 .Take(effectivePageSize)
                 .ToListAsync(cancellationToken)
-// Stryker disable once boolean
-.ConfigureAwait(false);
+                .ConfigureAwait(false);
 
             return factory.CreatePagedList(items, count, parameters.Page, effectivePageSize, null);
         }
         else
         {
             var pageSize = effectivePageSize;
+            int probeTake = pageSize + 1;
             var items = await source
                 .Skip(skipAmount)
-                .Take(pageSize + 1)
+                .Take(probeTake)
                 .ToListAsync(cancellationToken)
-// Stryker disable once boolean
-.ConfigureAwait(false);
+                .ConfigureAwait(false);
 
             var hasNextPage = items.Count > pageSize;
             if (hasNextPage)
@@ -105,6 +113,8 @@ public static class MongoOffsetPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the projected paged list.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="selector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1, or the computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static async Task<IPagedList<TResult>> ToPagedListAsync<T, TResult>(
         this IQueryable<T> source,
         Expression<Func<T, TResult>> selector,
@@ -114,18 +124,27 @@ public static class MongoOffsetPaginationExtensions
         IPagedListFactory? factory = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(source);
+
+        ArgumentNullException.ThrowIfNull(selector);
+
+        if (maxPageSize.HasValue && maxPageSize.Value < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxPageSize), maxPageSize.Value, "maxPageSize must be greater than or equal to 1.");
+        }
+
         factory ??= DefaultPagedListFactory.Instance;
         var effectivePageSize = maxPageSize.HasValue ? Math.Min(parameters.PageSize, maxPageSize.Value) : parameters.PageSize;
-        // Stryker disable once all : Skip calculation
         long skip = ((long)parameters.Page - 1L) * effectivePageSize;
-        // Stryker disable once all : Overflow clamping on skip > int.MaxValue
-        int skipAmount = skip > int.MaxValue ? int.MaxValue : (int)skip;
+        if (skip > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
+        }
+        int skipAmount = (int)skip;
 
         if (countTotal)
         {
-            // Stryker disable once boolean
             var count = await source.LongCountAsync(cancellationToken).ConfigureAwait(false);
-            // Stryker disable once boolean : empty list has no next page
             if (count == 0) return factory.CreatePagedList<TResult>([], 0, parameters.Page, effectivePageSize, false);
 
             var items = await source
@@ -133,30 +152,29 @@ public static class MongoOffsetPaginationExtensions
                 .Take(effectivePageSize)
                 .Select(selector)
                 .ToListAsync(cancellationToken)
-// Stryker disable once boolean
-.ConfigureAwait(false);
+                .ConfigureAwait(false);
 
             return factory.CreatePagedList(items, count, parameters.Page, effectivePageSize, null);
         }
         else
         {
             var pageSize = effectivePageSize;
+            int probeTake = pageSize + 1;
             var items = await source
                 .Skip(skipAmount)
-                .Take(pageSize + 1)
+                .Take(probeTake)
                 .Select(selector)
                 .ToListAsync(cancellationToken)
-// Stryker disable once boolean
-.ConfigureAwait(false);
+                .ConfigureAwait(false);
 
             var hasNextPage = items.Count > pageSize;
             if (hasNextPage) items.RemoveAt(pageSize);
 
-            return factory.CreatePagedList(items, null, parameters.Page, parameters.PageSize, hasNextPage);
+            return factory.CreatePagedList(items, null, parameters.Page, effectivePageSize, hasNextPage);
         }
     }
 
-    // ─── Integrated Filter + Sort + Paginate overloads ──────────────────────
+    // Integrated Filter + Sort + Paginate overloads
 
     /// <summary>
     /// Applies dynamic filtering, sorting, and offset pagination in a single operation.
@@ -175,6 +193,13 @@ public static class MongoOffsetPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the paged list.
     /// </returns>
+    /// <remarks>
+    /// Requires runtime reflection for dynamic filtering and sorting and is incompatible with trimming and Native AOT. Use strongly typed LINQ expressions with <see cref="ToPagedListAsync{T}(IQueryable{T}, PaginationParameters, bool, int?, IPagedListFactory?, CancellationToken)"/> for AOT scenarios.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A filter or sort parameter is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1, or the computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="InvalidOperationException">A dynamic sort field could not be resolved on <typeparamref name="T"/>.</exception>
     [RequiresUnreferencedCode("ApplyFilter and ApplySort use reflection, which is incompatible with trimming.")]
     public static Task<IPagedList<T>> ToPagedListAsync<T>(
         this IQueryable<T> source,
@@ -212,6 +237,13 @@ public static class MongoOffsetPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the projected paged list.
     /// </returns>
+    /// <remarks>
+    /// Requires runtime reflection for dynamic filtering and sorting and is incompatible with trimming and Native AOT. Use strongly typed LINQ expressions with <see cref="ToPagedListAsync{T, TResult}(IQueryable{T}, Expression{Func{T, TResult}}, PaginationParameters, bool, int?, IPagedListFactory?, CancellationToken)"/> for AOT scenarios.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="selector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A filter or sort parameter is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1, or the computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="InvalidOperationException">A dynamic sort field could not be resolved on <typeparamref name="T"/>.</exception>
     [RequiresUnreferencedCode("ApplyFilter and ApplySort use reflection, which is incompatible with trimming.")]
     public static Task<IPagedList<TResult>> ToPagedListAsync<T, TResult>(
         this IQueryable<T> source,

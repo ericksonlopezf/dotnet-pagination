@@ -7,12 +7,12 @@
       "break": 95
     },
     "ignore-methods": [
-      "*ConfigureAwait*",
-      "Log*"
+      "*ConfigureAwait*"
     ],
     "reporters": [
       "html",
       "json",
+      "cleartext",
       "progress"
     ],
     "coverage-analysis": "perTest",

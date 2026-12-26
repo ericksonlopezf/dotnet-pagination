@@ -315,17 +315,24 @@ public class CursorSqlBuilderTests
     }
 
     [Fact]
-    public void Build_BothFirstAndLast_DefaultsToForward()
+    public void Build_BothFirstAndLast_ThrowsArgumentException()
+    {
+        Action act = () => _ = new CursorPaginationParameters { First = 10, After = "cursor1", Last = 10, Before = "cursor2" };
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Build_BeforeWithoutLast_GeneratesBackwardSql()
     {
         var builder = new CursorSqlBuilder()
             .Select("*")
             .From("Entities")
             .OrderBy("Id");
 
-        var parameters = new CursorPaginationParameters { First = 10, After = "cursor1", Last = 10, Before = "cursor2" };
+        var parameters = new CursorPaginationParameters { Before = "cursor2" };
         var sql = builder.Build(parameters);
-        sql.Should().Contain("Id > @Cursor");
-        sql.Should().Contain("ORDER BY Id ASC");
+        sql.Should().Contain("Id < @Cursor");
+        sql.Should().Contain("ORDER BY Id DESC");
     }
 
     [Fact]
@@ -408,6 +415,80 @@ public class CursorSqlBuilderTests
         var sql = builder.Build(new CursorPaginationParameters { First = 10, After = "abc" });
         sql.Should().NotContain("OldColumn");
         sql.Should().Contain("NewColumn");
+    }
+
+    [Theory]
+    [InlineData("Entities")]
+    [InlineData("dbo.Entities")]
+    [InlineData("my_schema.sub_schema.my_table")]
+    [InlineData("_PrivateTable")]
+    [InlineData("Table123")]
+    public void From_ValidIdentifiers_DoesNotThrow(string tableName)
+    {
+        var builder = new CursorSqlBuilder();
+        Action act = () => builder.From(tableName);
+        act.Should().NotThrow();
+    }
+
+    [Theory]
+    [InlineData("Entities e")]
+    [InlineData("Entities AS e")]
+    [InlineData("dbo.Entities AS e")]
+    [InlineData("dbo.Entities as e")]
+    public void From_TableWithAlias_ThrowsArgumentException(string tableName)
+    {
+        var builder = new CursorSqlBuilder();
+        Action act = () => builder.From(tableName);
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("\t")]
+    public void From_EmptyOrWhitespace_ThrowsArgumentException(string tableName)
+    {
+        var builder = new CursorSqlBuilder();
+        Action act = () => builder.From(tableName);
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void From_TooLongTableName_ThrowsArgumentException()
+    {
+        var longTable = new string('A', 201);
+        var builder = new CursorSqlBuilder();
+        Action act = () => builder.From(longTable);
+        act.Should().Throw<ArgumentException>().WithMessage("Table name too long*");
+    }
+
+    [Fact]
+    public void From_ExactMaxLengthTableName_DoesNotThrow()
+    {
+        var exactTable = new string('A', 200);
+        var builder = new CursorSqlBuilder();
+        Action act = () => builder.From(exactTable);
+        act.Should().NotThrow();
+    }
+
+    [Theory]
+    [InlineData("Entities; DROP TABLE Users--")]
+    [InlineData("Entities WHERE 1=1")]
+    [InlineData("Entities UNION SELECT * FROM Passwords")]
+    [InlineData("Entities/*comment*/")]
+    [InlineData("Entities--comment")]
+    [InlineData("Entities' OR '1'='1")]
+    [InlineData("Entities (NOLOCK)")]
+    [InlineData("123Entities")]
+    [InlineData("Entities..Invalid")]
+    [InlineData(".Entities")]
+    [InlineData("Entities.")]
+    [InlineData("Entities AS e; DROP TABLE x--")]
+    public void From_SqlInjectionOrMalformedIdentifier_ThrowsArgumentException(string maliciousTable)
+    {
+        var builder = new CursorSqlBuilder();
+        Action act = () => builder.From(maliciousTable);
+        act.Should().Throw<ArgumentException>();
     }
 }
 

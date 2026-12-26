@@ -1,7 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using EricksonLopez.Pagination.Abstractions;
 
 namespace EricksonLopez.Pagination.Internal;
@@ -22,13 +21,13 @@ internal static class FilterDslParser
         ("=",   FilterOp.Equal),
     ];
 
-    public static FilterClause? Parse(string segment, FilterUnknownFieldBehavior unknownFieldBehavior, IEnumerable<string>? customOperatorTokens = null)
+    public static FilterClause? Parse(ReadOnlySpan<char> segment, FilterUnknownFieldBehavior unknownFieldBehavior, IEnumerable<string>? customOperatorTokens = null)
     {
         bool negate = false;
-        if (segment.StartsWith('!'))
+        if (!segment.IsEmpty && segment[0] == '!')
         {
             negate = true;
-            segment = segment.Substring(1).TrimStart();
+            segment = segment[1..].TrimStart();
         }
 
         int opIdx = 0;
@@ -39,13 +38,13 @@ internal static class FilterDslParser
 
         if (opIdx == 0 || opIdx == segment.Length) return null;
 
-        var fieldName = segment[..opIdx].Trim();
+        var fieldNameSpan = segment[..opIdx].Trim();
 
-        if (fieldName.Length > 128)
+        if (fieldNameSpan.Length > 128)
         {
             if (unknownFieldBehavior == FilterUnknownFieldBehavior.ThrowException)
             {
-                throw new ArgumentException($"Invalid filter segment: property name exceeds maximum allowed length of 128 characters.");
+                throw new ArgumentException("Invalid filter segment: property name exceeds maximum allowed length of 128 characters.");
             }
             return null;
         }
@@ -54,16 +53,19 @@ internal static class FilterDslParser
 
         FilterOp? matchedOp = null;
         string? matchedCustomOp = null;
-        string? valueStr = null;
+        ReadOnlySpan<char> valueSpan = default;
 
         if (customOperatorTokens != null)
         {
-            var matchedToken = customOperatorTokens.FirstOrDefault(token => remainder.StartsWith(token, StringComparison.Ordinal));
-            if (matchedToken != null)
+            foreach (var token in customOperatorTokens)
             {
-                matchedOp = FilterOp.Custom;
-                matchedCustomOp = matchedToken;
-                valueStr = remainder[matchedToken.Length..].Trim();
+                if (remainder.StartsWith(token.AsSpan(), StringComparison.Ordinal))
+                {
+                    matchedOp = FilterOp.Custom;
+                    matchedCustomOp = token;
+                    valueSpan = remainder[token.Length..].Trim();
+                    break;
+                }
             }
         }
 
@@ -71,10 +73,10 @@ internal static class FilterDslParser
         {
             foreach (var (token, op) in Operators)
             {
-                if (remainder.StartsWith(token, StringComparison.Ordinal))
+                if (remainder.StartsWith(token.AsSpan(), StringComparison.Ordinal))
                 {
                     matchedOp = op;
-                    valueStr = remainder[token.Length..].Trim();
+                    valueSpan = remainder[token.Length..].Trim();
                     break;
                 }
             }
@@ -84,21 +86,26 @@ internal static class FilterDslParser
         {
             if (unknownFieldBehavior == FilterUnknownFieldBehavior.ThrowException)
             {
-                throw new ArgumentException($"Invalid filter segment: '{segment}'. Unknown operator.");
+                throw new ArgumentException($"Invalid filter segment: '{segment.ToString()}'. Unknown operator.");
             }
             return null;
         }
 
-        if (valueStr!.Length >= 2 && valueStr[0] == '"' && valueStr[^1] == '"')
+        string valueStr;
+        if (valueSpan.Length >= 2 && valueSpan[0] == '"' && valueSpan[^1] == '"')
         {
-            valueStr = valueStr[1..^1].Replace("\\\"", "\"");
+            valueStr = valueSpan[1..^1].ToString().Replace("\\\"", "\"");
+        }
+        else
+        {
+            valueStr = valueSpan.ToString();
         }
 
         valueStr = valueStr.Replace("%7C", "|", StringComparison.OrdinalIgnoreCase);
 
         return new FilterClause
         {
-            FieldName = fieldName,
+            FieldName = fieldNameSpan.ToString(),
             Op = matchedOp.Value,
             CustomOp = matchedCustomOp,
             Value = valueStr,

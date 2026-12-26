@@ -4,12 +4,13 @@
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| `2.0.x` | ✅ Supported | Current production release baseline (Released: 2026-09-21) |
-| `1.0.x` | ⚠️ Security Only | Previous major version; critical security patches only |
+| `3.0.x` | ✅ Supported | Current production release baseline (`VersionPrefix=3.0.0`) |
+| `2.0.x` | ⚠️ Security Only | Previous major version; critical security patches only |
+| `1.0.x` | ❌ End of Life | Superseded by `2.0.0` and `3.0.0` |
 | `main` (HEAD) | ✅ Active | Active development branch; security patches applied directly |
-| `< 1.0.0` | ❌ End of Life | Pre-release code baselines superseded by 1.0.0 |
+| `< 1.0.0` | ❌ End of Life | Pre-release code baselines superseded by `1.0.0` |
 
-> **Release Baseline**: Version `2.0.0` (Released: 2026-09-21) establishes the current public API and production baseline. Versioning is automated by [Release Please](https://github.com/googleapis/release-please) based on Conventional Commits and git tags (format: `v*.*.*`). Security patches are backported or released as patch updates on `main`.
+> **Release Baseline**: Version `3.0.0` establishes the current fail-closed public API and security baseline. Versioning is automated by [Release Please](https://github.com/googleapis/release-please) based on Conventional Commits and git tags (format: `v*.*.*`). Security patches are backported or released as patch updates on `main`.
 
 ## Reporting a Vulnerability
 
@@ -23,11 +24,11 @@ We will acknowledge receipt within **48 hours** and provide regular updates. For
 
 ## Known Security Boundaries
 
-- **Cursor Obfuscation vs. HMAC Signing**: By default, cursors are Base64-encoded (obfuscated, not signed). If cursors contain sensitive data or authorization bounds, you **must** configure `HmacCursorEncoder` to prevent client tampering. It is strongly recommended to also configure a `timeToLive` (e.g., `TimeSpan.FromMinutes(30)`) to prevent indefinite cursor replay attacks.
-- **SQL Injection Prevention**: When using `EricksonLopez.Pagination.Dapper`, rely exclusively on parameterized queries or the built-in `CursorSqlBuilder` strict identifier validation for any dynamic `ORDER BY` or `FROM` clauses. Never interpolate user-provided strings into SQL directly.
-- **ReDoS Protection**: `SortParameters.ValidateColumnName` applies an O(1) length pre-check (max 200 chars) before the regex to prevent crafted inputs from causing catastrophic backtracking.
-- **Max Page Size Caps**: The library caps `MaxPageSize` at `1000` by default across all paginated endpoints to mitigate memory exhaustion and Denial-of-Service attacks.
-- **Filter Length Caps**: `FilterParameters` enforces a maximum filter string length of 4096 characters across all entry points (HTTP and gRPC) to prevent megabyte-sized payloads.
+- **HMAC Signing by Default (Fail-Closed in Production)**: `AddPagination()` registers `HmacCursorEncoder` by default. If `HmacCursorEncoder.DevelopmentDefault` remains configured when running in a Production host environment, startup fails closed with `InvalidOperationException` unless `AllowDevelopmentDefaultInProduction = true` is explicitly set. For production deployments, configure `HmacCursorEncoder` with a 32+ byte secret key and an explicit `timeToLive` (e.g., `TimeSpan.FromMinutes(30)`).
+- **SQL Injection Prevention**: When using `EricksonLopez.Pagination.Dapper`, rely exclusively on parameterized queries or the built-in `CursorSqlBuilder` strict identifier validation (`ValidateTableName`, `ValidateColumnName`) for any dynamic `ORDER BY` or `FROM` clauses. Never interpolate user-provided strings into SQL directly.
+- **ReDoS Protection**: `SortParameters.ValidateColumnName` applies an O(1) length pre-check (max 200 chars) and timeout-bounded regex before checking allowlists.
+- **Max Page Size Caps**: `PaginationCoreOptions.MaxPageSize` defaults to `1000` (with an upper range cap of `100,000`), and ASP.NET Core rejects oversized requests with HTTP 400 ProblemDetails by default (`ClampPageSizeToMax = false`).
+- **Filter Length Caps**: `PaginationCoreOptions.MaxFilterStringLength` defaults to `1000` while `FilterParameters` enforces a hard binding-layer cap of `4096` characters across HTTP and gRPC entry points.
 
 ## Supply Chain Security
 
@@ -39,4 +40,4 @@ We will acknowledge receipt within **48 hours** and provide regular updates. For
 | **SBOM Generation** | ✅ Active | `<GenerateSBOM>true</GenerateSBOM>` is enabled globally in `Directory.Build.props` for all packable projects. |
 | **NuGet Audit** | ✅ Active | Scans all direct and transitive dependencies for known vulnerabilities during package restore. |
 | **Dependabot** | ✅ Active | Automated dependency updates configured weekly for NuGet and monthly for GitHub Actions (`.github/dependabot.yml`). |
-| **Package Validation** | ✅ Active | `<EnablePackageValidation>true</EnablePackageValidation>` with `PackageValidationBaselineVersion=1.0.0` guards against unintended breaking binary changes. |
+| **Package Validation** | ✅ Active | `<EnablePackageValidation>true</EnablePackageValidation>` with `PackageValidationBaselineVersion=2.0.0` guards against unintended breaking binary changes. |

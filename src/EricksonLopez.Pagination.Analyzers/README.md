@@ -1,37 +1,76 @@
 # EricksonLopez.Pagination.Analyzers
 
-Roslyn analyzers for the `EricksonLopez.Pagination` ecosystem to ensure correctness, performance, and security when using cursor and keyset pagination.
+Compile-time Roslyn diagnostic analyzers (`PAG002`–`PAG008`) for `EricksonLopez.Pagination`, targeting `netstandard2.0` as a zero-runtime-overhead development dependency.
 
-## Overview
-
-This package contains diagnostic analyzers that run during compilation to detect common mistakes, anti-patterns, and security vulnerabilities related to pagination.
+> **Full Ecosystem Documentation:** [Repository README](https://github.com/ericksonlopezf/dotnet-pagination#readme) | [Official Docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | [Web Portal](https://ericksonlopez.dev/pagination)
 
 ## Installation
 
-```xml
-<PackageReference Include="EricksonLopez.Pagination.Analyzers" Version="2.0.0" />
+```bash
+dotnet add package EricksonLopez.Pagination.Analyzers
 ```
 
-*Note: The analyzers are a development dependency and will not be included as a runtime dependency in your published output.*
+```xml
+<PackageReference Include="EricksonLopez.Pagination.Analyzers" PrivateAssets="all" />
+```
+
+## Quick Start
+
+The analyzers activate automatically at build time. Follow deterministic ordering and explicit `ICursorEncoder` configuration to satisfy `PAG002`–`PAG008`:
+
+```csharp
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+public sealed record ProductItem(Guid Id, DateTimeOffset CreatedAt);
+
+public static class CatalogPaginationQueries
+{
+    public static Task<ICursorPagedList<ProductItem>> GetNextPageAsync(
+        IQueryable<ProductItem> products,
+        CursorPaginationParameters parameters,
+        ICursorEncoder encoder,
+        CancellationToken cancellationToken)
+    {
+        return products
+            .Keyset(parameters)
+            .Descending(static item => item.CreatedAt)
+            .Ascending(static item => item.Id)
+            .ToCursorPagedListAsync(cursorEncoder: encoder, cancellationToken: cancellationToken);
+    }
+}
+```
+
+## Key Types & Capabilities
+
+| Type / Extension | Responsibility | Native AOT |
+|---|---|:---:|
+| `MissingOrderByAnalyzer` | Emits `PAG002` when offset pagination lacks deterministic `.OrderBy(...)` | ✅ Tool |
+| `OrderByBeforeCursorAnalyzer` | Emits `PAG003` / `PAG004` when `OrderBy` conflicts with `.Keyset()` or `ToCursorPagedListAsync` | ✅ Tool |
+| `SourceGeneratorRecommendationAnalyzer` | Emits `PAG005` recommending `EricksonLopez.Pagination.SourceGenerators` for Native AOT | ✅ Tool |
+| `CursorSecurityAnalyzer` | Emits `PAG006` when `ToCursorPagedListAsync` lacks an explicit non-development `ICursorEncoder` | ✅ Tool |
+| `KeysetColumnCountAnalyzer` | Emits `PAG007` when a `KeysetBuilder<T>` chain exceeds 5 columns | ✅ Tool |
+| `ExplicitBase64CursorEncoderAnalyzer` | Emits `PAG008` when insecure `Base64CursorEncoder` or `HmacCursorEncoder.DevelopmentDefault` is referenced | ✅ Tool |
 
 ## Diagnostics
 
-| Diagnostic ID | Severity | Category | Description |
-|---|---|---|---|
-| **PAG002** | Warning | Usage | **Missing `OrderBy` before `ToPagedListAsync`**. Standard offset pagination requires a deterministic sort order to prevent skipping or duplicating items across pages. |
-| **PAG003** | Warning | Usage | **Unexpected `OrderBy` before `ToCursorPagedListAsync`**. Cursor pagination applies its own sorting based on the cursor configuration. Applying `OrderBy` beforehand causes conflicting sorts. |
-| **PAG004** | Warning | Usage | **`OrderBy` before `Keyset()`**. Calling `OrderBy` before building a keyset causes duplicate `ORDER BY` clauses in the generated SQL. Use `Keyset().Ascending()` instead. |
-| **PAG005** | Info | Performance | **Consider using `EricksonLopez.Pagination.SourceGenerators`**. Without the source generator, cursor decoding relies on runtime reflection, which is slower and incompatible with Native AOT. |
-| **PAG006** | Warning | Security | **`ToCursorPagedListAsync` called — verify HMAC encoder is configured**. This warning fires on every call to `ToCursorPagedListAsync` because analyzers cannot detect DI configuration at compile time. Suppress with `#pragma warning disable PAG006` if `HmacCursorEncoder` is already configured in `AddPagination()`. |
-| **PAG007** | Warning | Performance | **KeysetBuilder has too many columns**. Using more than 5 columns in a keyset generates complex SQL predicates that degrade query plan performance on databases that don't support row-value syntax. Use a composite tie-breaker instead. |
-| **PAG008** | Warning | Security | **Explicit use of insecure `Base64CursorEncoder`**. Base64 cursor encoding is vulnerable to tampering and manipulation. Use `HmacCursorEncoder` with a secret key instead. |
+### PAG002
 
-## Suppression
+**Missing OrderBy before ToPagedListAsync** (`Warning`) — Offset pagination (`ToPagedListAsync`) requires a deterministic `OrderBy` or `OrderByDescending` clause before execution so SQL Server, PostgreSQL, MySQL, and SQLite return stable page boundaries.
 
-If you intentionally want to ignore a diagnostic, you can suppress it using standard C# pragmas or in your `.editorconfig`:
+### PAG003
 
-```csharp
-#pragma warning disable PAG006 // I don't care about cursor tampering in this internal app
-var paged = await query.ToCursorPagedListAsync(parameters);
-#pragma warning restore PAG006
-```
+**Unexpected OrderBy before ToCursorPagedListAsync** (`Warning`) — `ToCursorPagedListAsync` applies cursor ordering internally; pre-ordering the `IQueryable<T>` can emit duplicate `ORDER BY` clauses or degraded SQL plans.
+
+### PAG004
+
+**OrderBy before Cursor Pagination** (`Warning`) — Calling `OrderBy` or `OrderByDescending` before `.Keyset()` or keyset cursor execution conflicts with keyset ordering. Configure sort columns through `.Keyset(...).Ascending(...)` / `.Descending(...)`.
+
+### PAG005
+
+**Consider using EricksonLopez.Pagination.SourceGenerators** (`Info`) — Cursor pagination falls back to reflection-based cursor decoding unless `EricksonLopez.Pagination.SourceGenerators` is referenced for compile-time Native AOT decoder generation.

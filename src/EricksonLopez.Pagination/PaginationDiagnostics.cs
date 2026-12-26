@@ -1,6 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Diagnostics.Metrics;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 
 namespace EricksonLopez.Pagination;
@@ -11,13 +12,15 @@ namespace EricksonLopez.Pagination;
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public static class PaginationDiagnostics
 {
+    private static readonly Lock SyncRoot = new();
+
     /// <summary>
-    /// Gets or sets the application-wide logger factory used for pagination logging.
+    /// Gets or sets the application-wide logger factory for pagination logging.
     /// </summary>
     public static ILoggerFactory? LoggerFactory { get; set; }
 
     /// <summary>
-    /// Gets or sets the application-wide meter factory used for pagination metrics.
+    /// Gets or sets the application-wide meter factory for pagination metrics.
     /// </summary>
     public static IMeterFactory? MeterFactory { get; set; }
 
@@ -31,12 +34,24 @@ public static class PaginationDiagnostics
     {
         get
         {
-            if (_legacyCursorCounter == null)
+            var counter = Volatile.Read(ref _legacyCursorCounter);
+            if (counter is not null)
             {
-                _meter ??= MeterFactory?.Create("EricksonLopez.Pagination") ?? new Meter("EricksonLopez.Pagination");
-                _legacyCursorCounter = _meter.CreateCounter<long>("pagination.legacy_cursor_accepted", description: "Number of legacy v1 cursors accepted.");
+                return counter;
             }
-            return _legacyCursorCounter;
+
+            lock (SyncRoot)
+            {
+                counter = _legacyCursorCounter;
+                if (counter is null)
+                {
+                    _meter ??= MeterFactory?.Create("EricksonLopez.Pagination") ?? new Meter("EricksonLopez.Pagination");
+                    counter = _meter.CreateCounter<long>("pagination.legacy_cursor_accepted", description: "Number of legacy v1 cursors accepted.");
+                    Volatile.Write(ref _legacyCursorCounter, counter);
+                }
+
+                return counter;
+            }
         }
     }
 
@@ -47,5 +62,3 @@ public static class PaginationDiagnostics
     /// <returns>A new <see cref="ILogger{TCategoryName}"/> instance, or <see langword="null"/> if no logger factory is configured.</returns>
     public static ILogger<T>? CreateLogger<T>() => LoggerFactory?.CreateLogger<T>();
 }
-
-

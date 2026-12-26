@@ -7,60 +7,55 @@
 
 ## 2. Do I need to depend on ASP.NET Core in my Domain layer?
 
-No. Use `EricksonLopez.Pagination` (Core) or `EricksonLopez.Pagination.Abstractions`. Neither has a dependency on `Microsoft.AspNetCore`. ASP.NET Core integration lives exclusively in `EricksonLopez.Pagination.AspNetCore`.
+No. Use `EricksonLopez.Pagination.Abstractions` (or `EricksonLopez.Pagination` Core). Neither depends on `Microsoft.AspNetCore`. `Relay`, `Grpc`, `Blazor`, and `OpenApi` depend solely on `EricksonLopez.Pagination.Abstractions`. ASP.NET Core integration lives exclusively in `EricksonLopez.Pagination.AspNetCore`.
 
-## 3. I get a compile warning that `ToCursorPagedListAsync` with a single key selector is obsolete. How do I fix it?
+## 3. How does cursor keyset pagination work in v3.0.0?
 
-This single-key overload (`ToCursorPagedListAsync(keySelector: x => x.Id, ...)`) was part of the v1 API. Migrate to the new type-safe fluent API:
+Use the type-safe fluent `KeysetBuilder` API:
 ```csharp
 await query
     .Keyset(cursorParameters)
     .Ascending(x => x.Id)
     .ToCursorPagedListAsync(cancellationToken: ct);
 ```
-See the [Migration Guide](migration-guide.md) for full details.
+See the [Migration Guide](migration-v3.md) for v3.0.0 migration details.
 
 ## 4. Does the library support Dapper?
 
-Yes. Reference `EricksonLopez.Pagination.Dapper` and use the `ToPagedListAsync` extension method on `IDbConnection`:
+Yes. Reference `EricksonLopez.Pagination.Dapper` and use the `ToPagedListAsync` extension method on `IDbConnection` or `DapperKeysetBuilder<T>`:
 ```csharp
 var page = await connection.ToPagedListAsync<Product>(
-    sql:        "SELECT * FROM Products ORDER BY Name",
-    countSql:   "SELECT COUNT(*) FROM Products",
-    parameters: pagination);
+    sql: "SELECT COUNT(*) FROM Products; SELECT * FROM Products ORDER BY Name OFFSET @__Pagination_Skip__ ROWS FETCH NEXT @__Pagination_PageSize__ ROWS ONLY;",
+    parameters: pagination,
+    countTotal: true);
 ```
 
 ## 5. Are the generated cursors secure?
 
-By default, cursors use `Base64CursorEncoder` — they are Base64-encoded (obfuscated, not cryptographically signed). Any client that understands Base64 can read and manipulate the cursor values.
-
-For production APIs where cursors contain sensitive data or authorization bounds, configure `HmacCursorEncoder`:
+Yes. By default, `AddPagination()` registers `HmacCursorEncoder` (HMAC-SHA256 signed binary v3 cursor tokens). In Production, startup fails closed unless an explicit production `HmacCursorEncoder` key is configured (or `AllowDevelopmentDefaultInProduction = true` is explicitly set). Configure `timeToLive` and optional `ICursorReplayStore` for expiration and replay defense:
 ```csharp
 options.Cursor.Encoder = new HmacCursorEncoder(
     secretKey: configuration["Pagination:CursorKey"]!,
     timeToLive: TimeSpan.FromMinutes(30));
 ```
-See [SECURITY.md](../SECURITY.md) for the full security boundary documentation.
+Note: `AcceptLegacyCursors` defaults to `false` in v3.0.0. See [SECURITY.md](../SECURITY.md) for the full security boundary documentation.
 
 ## 6. What are the target frameworks for the Cosmos package?
 
-`EricksonLopez.Pagination.Cosmos` targets `net8.0;net9.0;net10.0`, matching all other integration packages. The package sets `IsAotCompatible=false` because the Azure Cosmos SDK has AOT limitations. Add `AzureCosmosDisableNewtonsoftJsonCheck=true` to suppress the SDK's Newtonsoft.Json compatibility check.
+`EricksonLopez.Pagination.Cosmos` targets `net10.0`, matching all other runtime integration packages. The package sets `IsAotCompatible=false` because the Azure Cosmos SDK has AOT limitations. Add `AzureCosmosDisableNewtonsoftJsonCheck=true` to suppress the SDK's Newtonsoft.Json compatibility check.
 
 ## 7. Is `dotnet-stryker` in the local tool manifest?
 
-Yes. `dotnet-tools.json` registers `dotnet-stryker` at v4.16.0. After cloning, run `dotnet tool restore` to install it locally, then run mutation tests with:
+Yes. `dotnet-tools.json` registers `dotnet-stryker` at `v5.0.0`. After cloning, run `dotnet tool restore` to install it locally, then run mutation tests against any of the 17 `stryker-*.json` profiles:
 ```bash
-# Restore local tools (includes dotnet-stryker v4.16.0)
 dotnet tool restore
-
-# Run from repository root
-dotnet stryker
+dotnet stryker --config-file stryker-config.json
 ```
-See the [Quality Gates](quality-gates.md) document for threshold configuration.
+See the [Quality Gates](quality-gates.md) document for threshold configuration (`high=100`, `low=98`, `break=95`).
 
 ## 8. What happens if I call `ToPagedListAsync` without an `OrderBy`?
 
-The Roslyn analyzer `PAG001` (from `EricksonLopez.Pagination.Analyzers`) will raise an **error** at compile time. Without an `OrderBy`, SQL results are non-deterministic and pagination will produce inconsistent pages. Always add at least one `.OrderBy(...)` before calling `ToPagedListAsync`.
+The Roslyn analyzer `PAG002` (from `EricksonLopez.Pagination.Analyzers`) raises a **warning** at compile time (`TreatWarningsAsErrors=true` promotes it to an error in solution builds). (`PAG001` is the SourceGenerators error for unsupported cursor key types.) Without an `OrderBy`, SQL results are non-deterministic and pagination can produce duplicate or skipped items. Always add at least one `.OrderBy(...)` before calling `ToPagedListAsync`.
 
 ## 9. What is the difference between `ToPagedListAsync` and `ToPagedListWithoutCountAsync`?
 

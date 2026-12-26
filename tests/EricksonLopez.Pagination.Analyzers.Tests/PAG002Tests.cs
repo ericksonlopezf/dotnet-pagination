@@ -74,6 +74,9 @@ public class TestClass
         var paged3 = query.OrderBy(x => x).ThenByDescending(x => x).ToPagedListAsync(new PaginationParameters());
         var paged4 = query.Ascending().ToPagedListAsync(new PaginationParameters());
         var paged5 = query.Descending().ToPagedListAsync(new PaginationParameters());
+        var paged6 = query.OrderByDescending(x => x).Where(x => true).ToPagedListAsync(new PaginationParameters());
+        var paged7 = query.OrderBy(x => x).ThenBy(x => x).Where(x => true).ToPagedListAsync(new PaginationParameters());
+        var paged8 = query.OrderBy(x => x).ThenByDescending(x => x).Where(x => true).ToPagedListAsync(new PaginationParameters());
     }
 }";
         await AnalyzerTestVerifier<MissingOrderByAnalyzer>.VerifyAnalyzerAsync(code);
@@ -409,6 +412,30 @@ public class TestClass
     }
 
     [Fact]
+    public async Task IQueryable_WithApplySort_DoesNotReportPAG002()
+    {
+        var code = @"
+using System.Linq;
+using EricksonLopez.Pagination;
+
+namespace TestNamespace;
+
+public static class SortExtensions
+{
+    public static IQueryable<T> ApplySort<T>(this IQueryable<T> query, string sort) => query;
+}
+
+public class TestClass
+{
+    public void TestMethod(IQueryable<string> query)
+    {
+        var paged = query.ApplySort(""Name"").ToPagedListAsync(new PaginationParameters());
+    }
+}";
+        await AnalyzerTestVerifier<MissingOrderByAnalyzer>.VerifyAnalyzerAsync(code);
+    }
+
+    [Fact]
     public void DiagnosticDescriptor_HasExpectedProperties()
     {
         var analyzer = new MissingOrderByAnalyzer();
@@ -429,6 +456,167 @@ public class TestClass
         cursorRule.DefaultSeverity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
         cursorRule.IsEnabledByDefault.Should().BeTrue();
         cursorRule.Description.ToString().Should().Be("Cursor pagination manages ordering internally and pre-ordering the queryable may cause SQL translation issues. If intentional, suppress with #pragma warning disable PAG003.");
+    }
+
+    [Fact]
+    public async Task AdditionalSemanticAndFlowBranches_AreCovered()
+    {
+        var code = @"
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using EricksonLopez.Pagination;
+
+namespace TestNamespace;
+
+public static class StaticHelper
+{
+    public static void ToPagedListAsync(PaginationParameters p) { }
+    public static IQueryable<T> Keyset<T>(this IQueryable<T> q) => q;
+    public static void ToPagedListAsync<T>(this IQueryable<T> q, PaginationParameters p, object? extra) { }
+}
+
+public class GenericBox<T> : IDisposable, IEquatable<GenericBox<T>>
+{
+    public void Dispose() { }
+    public bool Equals(GenericBox<T>? other) => false;
+    public void ToPagedListAsync(PaginationParameters p) { }
+}
+
+public class BranchCoverageHost
+{
+    public void Run(IQueryable<string> query, string[] arrayItems)
+    {
+        // 1. Static receiver -> SemanticModel.GetTypeInfo(memberAccess.Expression).Type == null
+        StaticHelper.ToPagedListAsync(new PaginationParameters());
+
+        // 2. Generic non-queryable implementing both non-generic and generic interfaces -> !isQueryable
+        new GenericBox<int>().ToPagedListAsync(new PaginationParameters());
+
+        // 3. Array receiver (IArrayTypeSymbol is not INamedTypeSymbol, matches via AllInterfaces) + OrderBy
+        var arrOrdered = arrayItems.OrderBy(x => x).ToPagedListAsync(new PaginationParameters());
+
+        // 4. Null literal argument (argType == null) + Keyset() method in chain
+        StaticHelper.Keyset(query).ToPagedListAsync(new PaginationParameters(), (object?)null);
+        query.Keyset().ToPagedListAsync(new PaginationParameters(), null);
+
+        // 5. Local variable without initializer, assigned ordered query (should NOT report PAG002)
+        IQueryable<string> uninit;
+        uninit = query.OrderBy(x => x);
+        var pUninit = uninit.ToPagedListAsync(new PaginationParameters());
+
+        // 5b. Local variable without initializer, assigned unordered query (SHOULD report PAG002)
+        IQueryable<string> uninitUnordered;
+        uninitUnordered = query.Where(x => true);
+        var pUninitUnordered = uninitUnordered.ToPagedListAsync(new PaginationParameters());
+
+        // 6. Self-referencing local variable -> !visited.Add(expression)
+        IQueryable<string> circular = circular;
+        var pCircular = circular.ToPagedListAsync(new PaginationParameters());
+
+        // 7. Chain of 22 local variables typed as IQueryable<string> -> depth > 20
+        IQueryable<string> q0 = query.OrderBy(x => x);
+        var q1 = q0; var q2 = q1; var q3 = q2; var q4 = q3; var q5 = q4;
+        var q6 = q5; var q7 = q6; var q8 = q7; var q9 = q8; var q10 = q9;
+        var q11 = q10; var q12 = q11; var q13 = q12; var q14 = q13; var q15 = q14;
+        var q16 = q15; var q17 = q16; var q18 = q17; var q19 = q18; var q20 = q19;
+        var q21 = q20; var q22 = q21;
+        var pDeep = q22.ToPagedListAsync(new PaginationParameters());
+
+        // 8. Namespace and typeless lambda receivers -> SemanticModel.GetTypeInfo(expr).Type == null
+        EricksonLopez.Pagination.ToPagedListAsync();
+        (() => 1).ToPagedListAsync();
+
+        // 9. Unresolved OrderBy overload in chain -> GetSymbolInfo(invocation).Symbol == null fallback
+        IQueryable<string> qUnresolvedOrder = query.OrderBy(123);
+        var pUnresolvedOrder = qUnresolvedOrder.ToPagedListAsync(new PaginationParameters());
+    }
+}";
+        var d1 = AnalyzerTestVerifier<MissingOrderByAnalyzer>.Diagnostic("PAG002").WithSpan(48, 48, 48, 64);
+        var d2 = AnalyzerTestVerifier<MissingOrderByAnalyzer>.Diagnostic("PAG002").WithSpan(52, 34, 52, 50);
+        var d3 = AnalyzerTestVerifier<MissingOrderByAnalyzer>.Diagnostic("PAG002").WithSpan(61, 25, 61, 41);
+        await AnalyzerTestVerifier<MissingOrderByAnalyzer>.VerifyAnalyzerAsync(code, d1, d2, d3);
+    }
+
+    [Fact]
+    public async Task LocalVariableReassignments_And_ConditionalBranches_TrackedAccurately()
+    {
+        var code = @"
+using System.Linq;
+using EricksonLopez.Pagination;
+
+namespace TestNamespace;
+
+public class LocalTrackingHost
+{
+    public void TestReassignments(IQueryable<string> query, IOrderedQueryable<string> orderedParam, bool flag)
+    {
+        // Ordered via IOrderedQueryable parameter assigned to IQueryable local
+        IQueryable<string> fromOrderedParam = orderedParam;
+        fromOrderedParam.ToPagedListAsync(new PaginationParameters());
+
+        // Reassigned from unordered to ordered
+        IQueryable<string> q1 = query.Where(x => x.Length > 0);
+        q1 = q1.OrderBy(x => x);
+        q1.ToPagedListAsync(new PaginationParameters());
+
+        // Ordered in both if and else branches
+        IQueryable<string> q2;
+        if (flag)
+            q2 = query.OrderBy(x => x);
+        else
+            q2 = query.OrderByDescending(x => x);
+        q2.ToPagedListAsync(new PaginationParameters());
+
+        // Ordered before if, filtered inside if (remains ordered)
+        var q3 = query.OrderBy(x => x);
+        if (flag)
+            q3 = q3.Where(x => x.Length > 1);
+        q3.ToPagedListAsync(new PaginationParameters());
+
+        // Reassigned from ordered back to unordered -> MUST report PAG002
+        IQueryable<string> q4 = query.OrderBy(x => x);
+        q4 = query.Where(x => x.Length > 0);
+        q4.ToPagedListAsync(new PaginationParameters());
+
+        // Ordered only in one branch of if without else -> MUST report PAG002
+        IQueryable<string> q5 = query;
+        if (flag)
+            q5 = q5.OrderBy(x => x);
+        q5.ToPagedListAsync(new PaginationParameters());
+    }
+}";
+        var d1 = AnalyzerTestVerifier<MissingOrderByAnalyzer>.Diagnostic("PAG002").WithSpan(37, 12, 37, 28);
+        var d2 = AnalyzerTestVerifier<MissingOrderByAnalyzer>.Diagnostic("PAG002").WithSpan(43, 12, 43, 28);
+        await AnalyzerTestVerifier<MissingOrderByAnalyzer>.VerifyAnalyzerAsync(code, d1, d2);
+    }
+
+    [Fact]
+    public async Task ThirdParty_ToPagedListAsync_DoesNotReportPAG002()
+    {
+        var code = @"
+using System.Linq;
+
+namespace ThirdParty
+{
+    public static class OtherPagingExtensions
+    {
+        public static void ToPagedListAsync<T>(this IQueryable<T> query) { }
+    }
+}
+
+namespace TestNamespace;
+
+using ThirdParty;
+
+public class TestClass
+{
+    public void TestMethod(IQueryable<string> query)
+    {
+        query.ToPagedListAsync();
+    }
+}";
+        await AnalyzerTestVerifier<MissingOrderByAnalyzer>.VerifyAnalyzerAsync(code);
     }
 }
 

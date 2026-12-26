@@ -18,8 +18,8 @@ By default in `AddPagination()`, the library registers `HmacCursorEncoder` with 
 
 ---
 
-## 4. Why does Roslyn Analyzer PAG001 trigger on my query?
-Roslyn Analyzer `PAG001` detects `ToPagedListAsync` invocations that lack an explicit `.OrderBy()` or `.OrderByDescending()`. Relational databases do not guarantee deterministic row ordering without an explicit `ORDER BY` clause; omitting it can result in duplicate or skipped records across pages.
+## 4. Why does Roslyn Analyzer PAG002 trigger on my query?
+Roslyn Analyzer `PAG002` detects `ToPagedListAsync` invocations that lack an explicit `.OrderBy()` or `.OrderByDescending()`. Relational databases do not guarantee deterministic row ordering without an explicit `ORDER BY` clause; omitting it can result in duplicate or skipped records across pages.
 
 ---
 

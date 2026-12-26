@@ -10,10 +10,12 @@ public class PaginationCursorOptions
 {
     /// <summary>
     /// Gets or sets the encoder used to serialize and deserialize pagination cursors.
-    /// When <see langword="null"/> (the default), <c>AddPagination()</c> substitutes
-    /// <c>HmacCursorEncoder.DevelopmentDefault</c> and logs a startup warning reminding you
-    /// to configure a production secret key before deploying.
     /// </summary>
+    /// <value>
+    /// An <see cref="ICursorEncoder"/> instance, or <see langword="null"/>. The default value is <see langword="null"/>,
+    /// in which case <c>AddPagination()</c> substitutes <see cref="HmacCursorEncoder.DevelopmentDefault"/> and logs
+    /// a startup warning.
+    /// </value>
     public ICursorEncoder? Encoder { get; set; }
 
     /// <summary>
@@ -21,6 +23,7 @@ public class PaginationCursorOptions
     /// When configured, HMAC cursors are cryptographically bound to the current tenant,
     /// preventing cross-tenant cursor replay attacks.
     /// </summary>
+    /// <value>A delegate returning the current tenant identifier, or <see langword="null"/>. The default value is <see langword="null"/>.</value>
     public System.Func<string?>? TenantContextProvider { get; set; }
 }
 

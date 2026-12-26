@@ -64,7 +64,7 @@ public class InMemoryCursorDecoderRegistryTests
     {
         // Edge case: if somehow a wrong delegate is stored for the key, TryGetDecoder should return false.
         // It's not normally possible through the generic Register method, but we can verify the behavior if we somehow simulate it.
-        // Actually, since it uses ConcurrentDictionary<Type, Delegate> and Register<TKey> enforces Func<string, TKey>, 
+        // Actually, since it uses ConcurrentDictionary<Type, Delegate> and Register<TKey> enforces Func<string, TKey>,
         // it's not possible to simulate without reflection. We can just test that Unregister on non-existent returns false.
 
         var registry = new InMemoryCursorDecoderRegistry();

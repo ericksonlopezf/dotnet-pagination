@@ -1,184 +1,117 @@
 # Functional Map — EricksonLopez.Pagination
 
-> Official Architectural and Functional Flow Specification for `EricksonLopez.Pagination`.  
-> Maps all public library components across their real architectural layers from entry to exit.
+> Synchronized with [`docs/showcase/functional-map.md`](showcase/functional-map.md).  
+> **Architectural Archetype II**: Mediation, Cross-Cutting State, Security, Resilience & Data (`v3.0.0`, `.NET 10 LTS`).
 
 ---
 
-## 1. Architectural Layers & Real System Topology
+## 1. End-to-End Archetype II Execution Flow
 
 ```mermaid
-graph TD
-    subgraph "1. Entry Layer (Punto de Entrada)"
-        HTTP["HTTP Request / gRPC Call"]
-        Binders["Model Binders / IParsable\nPaginationParameters\nCursorPaginationParameters\nFilterParameters\nSortParameters"]
-        Filters["PaginationEndpointFilter\n(AddPaginationValidation)\nMaxPageSize Enforcement"]
-    end
-
-    subgraph "2. Processing Layer"
-        FilterEngine["Dynamic Filter AST Compilation\nApplyFilter / FilterExpression\nAllowlist Security (FilterableAttribute)"]
-        SortEngine["Dynamic Sort Engine\nApplySort / Expression Trees"]
-        KeysetEngine["KeysetBuilder<T> / DapperKeysetBuilder<T>\nMulti-Column Predicate Construction\nTie-Breaker Column Enforcement"]
-        SecurityEngine["ICursorEncoder (HmacCursorEncoder)\nHMAC-SHA256 Signature Verification\nTTL Validation & Nonce Replay Check"]
-    end
-
-    subgraph "3. Persistence Layer"
-        EFCore["Entity Framework Core\nSQL Server / PostgreSQL / SQLite / Oracle\nB-Tree Seek / OFFSET-FETCH"]
-        Dapper["Dapper Micro-ORM\nMulti-ResultSet GridReader\nDialect-Aware SQL Generation"]
-        NoSQL["NoSQL Engines\nMongoDB (IMongoQueryable / FindFluent)\nAzure Cosmos DB (FeedIterator)\nLinqToDB / Elasticsearch"]
-    end
-
-    subgraph "4. Dispatch & Projection Layer"
-        Materialization["Materialization & Slicing\nToPagedListAsync / ToCursorPagedListAsync"]
-        Projections["Projections\nMap() (Immediate) / LazyMap() (Deferred)"]
-        Streaming["Streaming & Batching\nToPagedAsyncEnumerable / ToPagedListBatchedAsync\nSplitKeysetPartitionsAsync"]
-    end
-
-    subgraph "5. Publication Layer"
-        Responses["Structured DTOs\nPagedResponse<T> / CursorPagedResponse<T>\nHATEOAS Hypermedia Links"]
-        Protocols["Protocol Formats\nGraphQL Relay Connection<TNode>, Edge, PageInfo\ngRPC Metadata Headers\nResult<T> Envelopes"]
-    end
-
-    subgraph "6. Consumers"
-        SPAs["Browser Web Applications / SPAs / Blazor UI"]
-        Mobile["Mobile & IoT Clients"]
-        Workers["Background ETL Workers / Queue Processors"]
-        Downstream["Downstream Microservices (gRPC / REST)"]
-    end
-
-    subgraph "7. Confirmation Layer"
-        ETags["Deterministic SHA-256 ETags\nToPagedResult -> 304 Not Modified / 200 OK"]
-        ProblemDetails["Standard RFC 7807 ProblemDetails\nPaginationExceptionHandler"]
-        Metrics["OpenTelemetry Instruments & Logs\nPaginationMetrics & PaginationLogEvents"]
-    end
-
-    subgraph "8. Cleanup Layer"
-        Disposal["HMAC Encoder Disposals\nNonce TTL Cache Eviction (ICursorReplayStore)\nCancellationToken Propagation"]
-    end
-
-    HTTP --> Binders --> Filters
-    Filters --> SecurityEngine --> FilterEngine --> SortEngine --> KeysetEngine
-    KeysetEngine --> EFCore
-    KeysetEngine --> Dapper
-    KeysetEngine --> NoSQL
-    EFCore --> Materialization
-    Dapper --> Materialization
-    NoSQL --> Materialization
-    Materialization --> Projections --> Streaming
-    Streaming --> Responses --> Protocols
-    Protocols --> SPAs
-    Protocols --> Mobile
-    Protocols --> Workers
-    Protocols --> Downstream
-    Responses --> ETags --> Metrics --> Disposal
-    SecurityEngine -.->|Invalid / Expired / Replayed| ProblemDetails
+flowchart LR
+    S1["1. Application Entry & Parameter/Cursor Resolution"] --> S2["2. Pipeline Validation & Policy/Allowlist Guard"]
+    S2 --> S3["3. Query/Seek Construction & Parameterized Persistence"]
+    S3 --> S4["4. Core Execution & Lookahead/Streaming Materialization"]
+    S4 --> S5["5. Telemetry, Result/Error Wrapping & Publication"]
+    S5 --> S6["6. Deterministic Disposal, Replay Eviction & Cancellation"]
 ```
 
 ---
 
-## 2. Layer-by-Layer Architectural Specification
+## 2. Five Formal Invariant Axes
 
-### Layer 1: Application Entry Point (Punto de Entrada)
-- **Components**:
-  - `PaginationParameters` (Record Struct implementing `IParsable<PaginationParameters>`): Binds `page` and `pageSize`.
-  - `CursorPaginationParameters` (Record Struct implementing `IParsable<CursorPaginationParameters>`): Binds `first`, `after`, `last`, `before`.
-  - `FilterParameters` & `SortParameters`: Encapsulate query string filter DSL expressions and sort orders.
-  - `PaginationEndpointFilter`: Executed via `AddPaginationValidation()`. Enforces that incoming `pageSize` does not exceed `PaginationCoreOptions.MaxPageSize` before database execution occurs, short-circuiting malicious requests with HTTP 400.
-  - `PaginationParametersModelBinder`, `CursorPaginationParametersModelBinder`, `FilterParametersModelBinder`, `SortParametersModelBinder`: Provide MVC Controller parameter binding.
+### (a) Caller Preconditions
+- **Offset Bounds**: `PaginationParameters` enforces `Page >= 1` and `PageSize >= 1`. `GetCheckedSkip()` guards against 32-bit signed multiplication overflow (`ArgumentOutOfRangeException`).
+- **Relay Cursor Mutual Exclusion (`BC-017`)**: `CursorPaginationParameters` prohibits mixing forward (`First`/`After`) with backward (`Last`/`Before`) arguments simultaneously (`ArgumentException`).
+- **Deterministic Ordering (`PAG002` / `PAG003`)**: Offset pagination requires an ordered `IQueryable<T>` (`OrderBy` / `ApplySort`), whereas `KeysetBuilder<T>` manages its own ordering and forbids pre-ordered inputs (`PAG004`).
+- **SQL & Column Hygiene (`BC-009` / `BC-010`)**: `SortParameters.ValidateColumnName` validates alphanumeric dot-path syntax (`<= 200` chars) *before* checking `allowedProperties`; `CursorSqlBuilder.From` validates table identifiers (`<= 200` chars); `DbConnectionPaginationExtensions` rejects reserved `__Pagination_*` parameter collisions upfront.
+- **Anti-DoS Filter Caps**: `FilterParameters` enforces `AbsoluteMaxLength = 4096` and `AbsoluteMaxComplexity = 50`; `FilterProviderGenerator` and `PaginationCoreOptions` enforce configurable complexity/depth ceilings.
 
-### Layer 2: Processing Layer
-- **Components**:
-  - `ICursorEncoder` (`HmacCursorEncoder` / `Base64CursorEncoder`): Decodes opaque cursors into raw composite values. `HmacCursorEncoder` computes constant-time HMAC-SHA256 signatures, checks timestamps against `timeToLive` + `clockSkewTolerance`, and validates single-use nonces against `ICursorReplayStore`.
-  - `ApplyFilter` (`QueryableExtensions` / `MongoQueryableFilterExtensions`): Translates filter tokens (`=`, `!=`, `>=`, `<=`, `>`, `<`, `~=`, `^=`, `$=`) into strongly typed LINQ expression trees, consulting security allowlists (`FilterableAttribute`).
-  - `ApplySort` (`QueryableExtensions`): Safely validates property names against entity metadata and appends `OrderBy` / `ThenBy` expressions.
-  - `KeysetBuilder<T>` & `DapperKeysetBuilder<T>`: Constructs composite keyset seek expressions (`WHERE (Price > @LastPrice) OR (Price = @LastPrice AND Id > @LastId)`) and enforces unique tie-breakers.
+### (b) Atomicity & Consistency Boundary
+- **Single-Roundtrip Consistency**: Count-less offset (`ToPagedListWithoutCountAsync`) and keyset (`ToCursorPagedListAsync`) queries fetch `PageSize + 1` rows in a **single query** so `HasNextPage` never suffers cross-query phantom drift.
+- **Keyset Index-Seek Stability**: `KeysetBuilder<T>` / `DapperKeysetBuilder<T>` / `MongoKeysetBuilder<T>` seek strictly past the last boundary tuple with a unique tie-breaker column, preventing skipped or duplicate rows during concurrent inserts.
+- **Single-Query Window Count**: `ToPagedListWithWindowCountAsync` computes `COUNT(*) OVER()` atomically alongside page rows (falling back only if `Page > 1` yields 0 rows and `fallbackCountSql` is supplied).
+- **Atomic Replay Nonce Claim**: `InMemoryCursorReplayStore` (bounded FIFO+TTL lock/eviction) and `RedisCursorReplayStore` (`SET NX PX` atomic Redis command) guarantee at-most-once acceptance per cursor nonce.
 
-### Layer 3: Persistence Layer
-- **Components**:
-  - **Entity Framework Core**: Translates expression trees into native database queries across SQL Server, PostgreSQL, SQLite, and Oracle.
-  - **Dapper**: Generates parameterized SQL queries using dialect-aware SQL construction (`DatabaseDialect`). Leverages `GridReader` for multi-result sets (total count + paged data).
-  - **MongoDB**: Utilizes `IMongoQueryable<T>` and `IFindFluent<TDocument, TProjection>` with cursor slicing and `ObjectId` timestamp ordering.
-  - **Azure Cosmos DB**: Paginates Cosmos `FeedIterator<T>` using continuation tokens.
-  - **LinqToDB**: Provides lightweight query compilation and keyset projection.
-  - **Elasticsearch**: Executes SearchAfter queries mapped from cursor values.
+### (c) Failure Model (`Result`/`Error` vs. Guard Exceptions vs. Cursor Exceptions)
+- **Guard Exceptions (Programmer Contract Violations)**: `ArgumentNullException`, `ArgumentOutOfRangeException`, `ArgumentException`, `InvalidOperationException`, and `NotSupportedException` (e.g., Cosmos backward pagination) fail fast on invalid caller setup.
+- **Operational Cursor Exceptions (Untrusted Input)**:
+  - `InvalidPaginationCursorException` (HTTP `400 Bad Request` via `PaginationExceptionHandler`): malformed framing, constant-time HMAC mismatch, oversized input (`> 8192` chars), FNV-1a schema fingerprint drift, or tenant mismatch.
+  - `ExpiredPaginationCursorException` (HTTP `410 Gone` via `PaginationExceptionHandler`): token age exceeds `timeToLive + clockSkewTolerance`.
+  - `ReplayedPaginationCursorException` (HTTP `409 Conflict` via `PaginationExceptionHandler`): single-use nonce already claimed in `ICursorReplayStore`.
+- **Functional `Result<T>` Railway (`EricksonLopez.Pagination.Result`)**: `PaginationResultExtensions.ExecuteResultAsync` maps all three cursor exceptions cleanly into `PaginationErrors.InvalidCursor`, `PaginationErrors.ExpiredCursor`, and `PaginationErrors.ReplayedCursor` without throwing across application boundaries.
 
-### Layer 4: Dispatch & Projection Layer
-- **Components**:
-  - `ToPagedListAsync` / `ToCursorPagedListAsync`: Executes database queries and materializes `IPagedList<T>` or `ICursorPagedList<T>`.
-  - `CountedPagedList<T>` & `CountedCursorPagedList<T>`: Materializes results when exact total counts are requested.
-  - `Map<TResult>()` & `LazyMap<TResult>()`: Projects domain entities into API DTOs. `LazyMap` delays projection until serialization time, preventing intermediate memory allocations.
-  - `ToPagedAsyncEnumerable()`: Streams query results asynchronously item-by-item (`IAsyncEnumerable<T>`).
-  - `ToPagedListBatchedAsync()`: Evaluates queries in bounded pages across background worker loops.
-  - `SplitKeysetPartitionsAsync()`: Calculates disjoint keyset boundaries for concurrent worker partitioning.
+### (d) Temporal Semantics
+- **HMAC Cursor TTL & Clock Skew**: `HmacCursorEncoder` embeds UTC issuance/expiry ticks inside binary v3 (`0x03`) frames and verifies against `UtcNow` with configurable `clockSkewTolerance`.
+- **Single-Use Replay TTL**: `InMemoryCursorReplayStore` and `RedisCursorReplayStore` evict nonces automatically when `timeToLive` expires, bounding memory and Redis keyspace.
+- **Elasticsearch PIT Keep-Alive**: `ApplyCursorPaginationAsync` embeds and forwards Point-in-Time (`pitId` + `Duration` `keepAlive`) across `search_after` traversals to preserve snapshot consistency.
+- **HTTP Conditional Cache Window**: `PaginationResultExtensions.ApplyETagHeaders` defaults to `Cache-Control: private, no-cache` (`BC-021`) or `private, max-age=<seconds>` to prevent cross-tenant CDN caching.
 
-### Layer 5: Publication Layer
-- **Components**:
-  - `PagedResponse<T>`: Standardized REST response DTO encapsulating items, pagination metadata, and optional HATEOAS relative links.
-  - `CursorPagedResponse<T>`: Relay-compliant response containing `Edges` and `RelayPageInfo` (`StartCursor`, `EndCursor`, `HasNextPage`, `HasPreviousPage`).
-  - `Connection<TNode>`, `Edge<TNode>`, `PageInfo`: High-fidelity GraphQL Relay specification models (`EricksonLopez.Pagination.Relay`).
-  - `PaginationGrpcExtensions`: Injects and reads pagination headers via gRPC metadata trailers.
-  - `PaginationErrors` & `PaginationResultExtensions`: Returns functional `Result<PagedResponse<T>>` envelopes for railway-oriented architectures.
-
-### Layer 6: Consumers
-- **Clients**:
-  - **Web Single Page Applications & Blazor**: Consumes offset pages with total count for data grids, or cursor pagination for infinite feeds.
-  - **Mobile Clients**: Consumes keyset feeds with drift immunity.
-  - **Background ETL Workers**: Consumes keyset partitions or batched streams to migrate or export massive datasets concurrently.
-  - **Microservices**: Consumes gRPC streams or REST endpoints with deterministic caching.
-
-### Layer 7: Confirmation Layer
-- **Components**:
-  - `ToPagedResult()` (`PaginationResultExtensions`): Computes deterministic SHA-256 ETag from response content. Returns `304 Not Modified` when client sends matching `If-None-Match`, short-circuiting network transmission and serialization overhead.
-  - `PaginationExceptionHandler`: Global .NET 8+ exception handler intercepting cursor tamper, expiration, or replay exceptions and emitting RFC 7807 `ProblemDetails` with HTTP 400.
-  - `PaginationMetrics`: Emits OpenTelemetry meters (`pagination.offset.queries`, `pagination.keyset.queries`, `pagination.cursor.errors`, `pagination.query.duration`).
-  - `PaginationLogEvents`: High-performance source-generated log messages for security and diagnostic events.
-
-### Layer 8: Cleanup Layer
-- **Operations**:
-  - Immediate disposal of cryptographic resources (`HmacCursorEncoder.Dispose()`).
-  - Nonce expiration and eviction in distributed stores (`RedisCursorReplayStore` via native Redis key TTL).
-  - Cooperative query abortion across all asynchronous database operations via `CancellationToken`.
+### (e) Safety & Liveness Under Concurrency, Rolling Deployments & Partitions
+- **Constant-Time Verification**: `HmacCursorEncoder` validates signatures via `CryptographicOperations.FixedTimeEquals` to eliminate timing side-channels; production startup fails closed if `HmacCursorEncoder.DevelopmentDefault` is active (`BC-016`).
+- **Rolling Deployment Safety (`ADR-0007`)**: `KeysetBuilder<T>.GetKeysetSchemaFingerprint()` computes a 32-bit FNV-1a digest over entity type, property names, sort directions, and tenant ID so incompatible cursors across pods fail cleanly with `InvalidPaginationCursorException`.
+- **Disjoint Partition Liveness (`ADR-0036`)**: `SplitKeysetPartitionsAsync` / `PartitionByKeysetAsync` compute non-overlapping `[LowerBound, UpperBound]` ranges so parallel ETL workers progress independently without row overlap or lock contention.
+- **Thread-Safe Blazor Navigation**: `PagedListPager` and `CursorPagedListPager` use `Interlocked.CompareExchange` guards to drop re-entrant double-clicks.
 
 ---
 
-## 3. Layer Transition Walkthrough
+## 3. Per-Transition Contract Specification
 
-### Scenario: Keyset Query with Cryptographic HMAC & Replay Protection
+| Stage | Input Type | Responsible Component | Observable Mutation / Effect | Output Type |
+|---|---|---|---|---|
+| **1. Entry & Resolution** | HTTP Query / gRPC Protobuf / Raw Strings | `PaginationParameters`, `CursorPaginationParameters`, `FilterParameters`, `SortParameters`, `*ModelBinder`, `PaginationGrpcExtensions` | Parses and validates bounds (`IParsable<T>`), mutual exclusion, and string lengths | Validated parameter value structs |
+| **2. Pipeline & Security Guard** | Parameter structs + opaque cursor token | `PaginationEndpointFilter`, `HmacCursorEncoder`, `ICursorReplayStore`, `SortParameters.ValidateColumnName` | Enforces `MaxPageSize`, verifies HMAC-SHA256 + TTL + tenant context, claims replay nonce | Verified raw cursor values or `ProblemDetails` / `Error` |
+| **3. Query / Seek Construction** | `IQueryable<T>` / `IDbConnection` / `SearchRequestDescriptor<T>` | `KeysetBuilder<T>`, `DapperKeysetBuilder<T>`, `FilterProviderGenerator` (`IFilterProvider<T>`), `CursorSqlBuilder`, `SqlStatementAnalyzer` | Compiles expression trees or parameterized dialect SQL with seek-bounding predicates (`KeysetCursorValueBox<T>`) | Executable query / command |
+| **4. Execution & Materialization** | Executable query + `CancellationToken` | `QueryableExtensions`, `DbConnectionPaginationExtensions`, `CosmosPaginationExtensions`, `FindFluentPaginationExtensions`, `ElasticsearchCursorPaginationExtensions` | Fetches `PageSize + 1` or streams `IAsyncEnumerable<T>` chunks; slices lookahead row | `IPagedList<T>` / `ICursorPagedList<T>` / `IAsyncEnumerable<T>` |
+| **5. Telemetry & Publication** | Paged collection + `HttpContext` | `PagedListExtensions.LazyMap`, `PaginationExtensions`, `PaginationResultExtensions`, `RelayPaginationExtensions`, `PaginationMetrics`, `PaginationJsonSerializerContext` | Projects DTOs, signs fresh cursors, computes SHA-256 ETag (`304`/`200`), emits OTel metrics, serializes via AOT context | `PagedResponse<T>`, `CursorPagedResponse<T>`, `Connection<T>`, `Result<T>` |
+| **6. Disposal & Cleanup** | `HmacCursorEncoder`, `DbContext`, `CancellationToken` | `HmacCursorEncoder.Dispose`, `ICursorReplayStore`, `CancellationToken` | Zeroes/disposes HMAC key material, expires replay nonces by TTL, aborts cancelled DB commands | Clean terminal resource state |
 
+---
+
+## 4. Runtime Interaction & State Machine Diagrams (Mermaid 12)
+
+### Sequence: Signed Keyset Traversal with Replay Store & ETag Caching
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Endpoint as "PaginationEndpointFilter"
+    participant Encoder as "HmacCursorEncoder"
+    participant Replay as "ICursorReplayStore"
+    participant Builder as "KeysetBuilder<T>"
+    participant Store as "Database / EF Core"
+    participant Result as "PaginationResultExtensions"
+
+    Client->>Endpoint: "GET /catalog?first=10&after=token"
+    Endpoint->>Encoder: "DecodeAsync(token, ct)"
+    Encoder->>Replay: "TryAcquireNonceAsync(nonce, ttl, ct)"
+    Replay-->>Encoder: "true (nonce claimed)"
+    Encoder-->>Endpoint: "Raw boundary key values"
+    Endpoint->>Builder: "ToCursorPagedListAsync(ct)"
+    Builder->>Store: "SELECT ... WHERE seek_bound ORDER BY ... LIMIT 11"
+    Store-->>Builder: "11 rows (10 page + 1 lookahead)"
+    Builder-->>Result: "ICursorPagedList<T> (HasNextPage=true)"
+    Result-->>Client: "200 OK CursorPagedResponse<T> + ETag"
 ```
-[Client] ---> GET /api/products/feed?first=20&after=eyJhbGci...
-   │
-   ├── (Transition 1: Entry -> Processing)
-   │     • Endpoint filter verifies: first (20) <= MaxPageSize (100).
-   │     • CursorPaginationParameters binds 'first' and 'after'.
-   │
-   ├── (Transition 2: Processing -> Security & Verification)
-   │     • HmacCursorEncoder decodes cursor:
-   │         - Base64Url decode payload.
-   │         - Constant-time HMAC-SHA256 signature verification.
-   │         - Timestamp checked against UtcNow + ClockSkewTolerance.
-   │         - Nonce validated against ICursorReplayStore.TryAcquireNonceAsync.
-   │         - Succeeded -> yields raw cursor string "2026-09-12T00:00:00Z|1042".
-   │
-   ├── (Transition 3: Processing -> Persistence)
-   │     • KeysetBuilder constructs SQL seek predicate:
-   │         WHERE (CreatedAt < @LastCreatedAt) 
-   │            OR (CreatedAt = @LastCreatedAt AND Id > @LastId)
-   │         ORDER BY CreatedAt DESC, Id ASC
-   │         LIMIT 21
-   │     • Database executes B-Tree index seek in O(log N).
-   │
-   ├── (Transition 4: Persistence -> Dispatch)
-   │     • Slices item 21 to determine hasNextPage = true.
-   │     • Maps entity to DTO using pagedList.Map(selector).
-   │
-   ├── (Transition 5: Dispatch -> Publication & Confirmation)
-   │     • Encodes fresh StartCursor and EndCursor with new HMAC signatures and nonces.
-   │     • Builds CursorPagedResponse<ProductDto>.
-   │     • Returns HTTP 200 JSON with Relay PageInfo and Edges.
-   │     • Emits OpenTelemetry counter: pagination.keyset.queries incremented.
-   │
-   └── (Transition 6: Cleanup)
-         • ICursorEncoder disposed.
-         • Scoped database context disposed.
+
+### State Machine: Cryptographic Cursor Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> OpaqueToken: "Client supplies cursor token"
+    OpaqueToken --> LengthCheck: "Validate length <= 8192"
+    LengthCheck --> InvalidCursor: "Length exceeded or null"
+    LengthCheck --> HmacVerify: "Verify HMAC-SHA256 FixedTimeEquals"
+    HmacVerify --> InvalidCursor: "Signature or tenant mismatch"
+    HmacVerify --> TtlCheck: "Check UtcNow vs Expiry + ClockSkew"
+    TtlCheck --> ExpiredCursor: "Token expired"
+    TtlCheck --> NonceClaim: "ICursorReplayStore.TryAcquireNonceAsync"
+    NonceClaim --> ReplayedCursor: "Nonce already consumed"
+    NonceClaim --> FingerprintCheck: "Compare FNV-1a schema digest"
+    FingerprintCheck --> InvalidCursor: "Sort schema or entity mismatch"
+    FingerprintCheck --> KeysetSeek: "Execute O(log N) seek query"
+    InvalidCursor --> [*]: "InvalidPaginationCursorException / PaginationErrors.InvalidCursor"
+    ExpiredCursor --> [*]: "ExpiredPaginationCursorException / PaginationErrors.ExpiredCursor"
+    ReplayedCursor --> [*]: "ReplayedPaginationCursorException / PaginationErrors.ReplayedCursor"
+    KeysetSeek --> [*]: "Return ICursorPagedList<T>"
 ```

@@ -1,6 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Pagination.Abstractions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 
 namespace EricksonLopez.Pagination.AspNetCore;
 
@@ -18,10 +20,6 @@ namespace EricksonLopez.Pagination.AspNetCore;
 /// </summary>
 public static class PaginationResultExtensions
 {
-    // -------------------------------------------------------------------------
-    // IResult helpers (Minimal API / Results-based endpoints)
-    // -------------------------------------------------------------------------
-
     /// <summary>
     /// Converts an <see cref="IPagedList{T}"/> into an <see cref="IResult"/> containing a standardized <see cref="PagedResponse{T}"/> with ETag and cache headers.
     /// </summary>
@@ -54,13 +52,13 @@ public static class PaginationResultExtensions
         return new CursorPagedResult<T>(response, maxAge);
     }
 
-    // -------------------------------------------------------------------------
-    // F-010: HttpResponse helpers (controller / manual response composition)
-    // -------------------------------------------------------------------------
-
     /// <summary>
     /// Applies ETag and cache control headers to an HTTP response based on the content of a <see cref="PagedResponse{T}"/> and determines if the cached representation is valid.
     /// </summary>
+    /// <remarks>
+    /// Default ETag computation uses reflection-based JSON serialization and is incompatible with Native AOT and trimming.
+    /// Supply <see cref="PaginationETagOptions.CustomETagFactory"/> via <paramref name="etagOptions"/> for AOT-safe ETag generation.
+    /// </remarks>
     /// <typeparam name="T">The element type.</typeparam>
     /// <param name="response">The paginated response whose content is hashed.</param>
     /// <param name="httpContext">The current HTTP context.</param>
@@ -85,6 +83,10 @@ public static class PaginationResultExtensions
     /// <summary>
     /// Applies ETag and cache control headers to an HTTP response based on the content of a <see cref="CursorPagedResponse{T}"/> and determines if the cached representation is valid.
     /// </summary>
+    /// <remarks>
+    /// Default ETag computation uses reflection-based JSON serialization and is incompatible with Native AOT and trimming.
+    /// Supply <see cref="PaginationETagOptions.CustomCursorETagFactory"/> via <paramref name="etagOptions"/> for AOT-safe ETag generation.
+    /// </remarks>
     /// <typeparam name="T">The element type.</typeparam>
     /// <param name="response">The cursor-paginated response whose content is hashed.</param>
     /// <param name="httpContext">The current HTTP context.</param>
@@ -107,10 +109,6 @@ public static class PaginationResultExtensions
         return IsNotModified(httpContext.Request, etag);
     }
 
-    // -------------------------------------------------------------------------
-    // Internal helpers
-    // -------------------------------------------------------------------------
-
     private static void ApplyCommonCacheHeaders(HttpResponse response, string etag, TimeSpan? maxAge)
     {
         response.Headers.ETag = etag;
@@ -118,15 +116,42 @@ public static class PaginationResultExtensions
 
         if (maxAge.HasValue)
         {
-            var seconds = (int)Math.Max(0, maxAge.Value.TotalSeconds);
+            var seconds = (long)Math.Max(0, maxAge.Value.TotalSeconds);
             response.Headers.CacheControl = $"private, max-age={seconds}";
+        }
+        else
+        {
+            response.Headers.CacheControl = "private, no-cache";
         }
     }
 
     private static bool IsNotModified(HttpRequest request, string etag)
     {
-        var ifNoneMatch = request.Headers.IfNoneMatch.ToString();
-        return !string.IsNullOrEmpty(ifNoneMatch) && ifNoneMatch == etag;
+        var ifNoneMatchValues = request.Headers.IfNoneMatch;
+        if (ifNoneMatchValues.Count == 0)
+        {
+            return false;
+        }
+
+        if (!EntityTagHeaderValue.TryParse(etag, out var currentETag))
+        {
+            return string.Equals(ifNoneMatchValues.ToString(), etag, StringComparison.Ordinal);
+        }
+
+        if (!EntityTagHeaderValue.TryParseList(ifNoneMatchValues, out var clientETags) || clientETags.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var clientETag in clientETags)
+        {
+            if (clientETag.Equals(EntityTagHeaderValue.Any) || currentETag.Compare(clientETag, useStrongComparison: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -141,13 +166,17 @@ public static class PaginationResultExtensions
             return NormalizeETag(options.CustomETagFactory(response));
         }
 
-        // Deterministic fingerprint: metadata + item count + serialized items.
+        // Deterministic fingerprint: all metadata + navigation links + item count + serialized items.
         // Avoids GetHashCode() which is process-local and non-deterministic for custom types.
-        var sb = new StringBuilder(64);
+        var sb = new StringBuilder(128);
         sb.Append(response.Page).Append('|');
         sb.Append(response.PageSize).Append('|');
-        sb.Append(response.TotalCount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null").Append('|');
+        sb.Append(response.TotalCount?.ToString(CultureInfo.InvariantCulture) ?? "null").Append('|');
+        sb.Append(response.TotalPages?.ToString(CultureInfo.InvariantCulture) ?? "null").Append('|');
         sb.Append(response.HasNextPage ? '1' : '0').Append('|');
+        sb.Append(response.HasPreviousPage ? '1' : '0').Append('|');
+        sb.Append(response.NextPageUrl ?? "null").Append('|');
+        sb.Append(response.PreviousPageUrl ?? "null").Append('|');
         sb.Append(response.Items?.Count ?? 0);
         if (response.Items is { Count: > 0 } items)
         {

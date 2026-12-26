@@ -2,7 +2,7 @@
   "stryker-config": {
     "project": "EricksonLopez.Pagination.Blazor.csproj",
     "test-projects": [
-      "EricksonLopez.Pagination.Blazor.Tests.csproj"
+      "tests/EricksonLopez.Pagination.Blazor.Tests/EricksonLopez.Pagination.Blazor.Tests.csproj"
     ],
     "mutate": [
       "**/*.cs",

@@ -103,6 +103,12 @@ var pagedList = await db.Products
 // GET /api/level2/products/custom-operator?filter=name%25=Pro&page=1&pageSize=10
 // %25 is the URL-encoded form of % (the custom operator symbol)
 
+// Usage
+var pagedList = await db.Products
+    .ApplyFilter(filter, new ProductFuzzyFilterOperatorProvider())
+    .OrderBy(p => p.Id)
+    .ToPagedListAsync(pagination, cancellationToken: ct);
+
 // Implementation
 file sealed class ProductFuzzyFilterOperatorProvider : IFilterOperatorProvider<Product>
 {
@@ -117,12 +123,6 @@ file sealed class ProductFuzzyFilterOperatorProvider : IFilterOperatorProvider<P
             }
         };
 }
-
-// Usage
-var pagedList = await db.Products
-    .ApplyFilter(filter, new ProductFuzzyFilterOperatorProvider())
-    .OrderBy(p => p.Id)
-    .ToPagedListAsync(pagination, cancellationToken: ct);
 ```
 
 > [!IMPORTANT]

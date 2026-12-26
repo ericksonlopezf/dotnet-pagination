@@ -13,30 +13,14 @@ using Testcontainers.PostgreSql;
 
 namespace EricksonLopez.Pagination.Benchmarks;
 
-/// <summary>
-/// Benchmarks comparing EricksonLopez.Pagination keyset and offset strategies against
-/// MR.EntityFrameworkCore.KeysetPagination and X.PagedList.
-/// </summary>
-/// <remarks>
-/// Dataset: <see cref="DatasetSize"/> rows inserted into PostgreSQL via Testcontainers.
-/// Access point: page 50 of <see cref="PageSize"/> rows = skip <see cref="CursorOffset"/> rows (mid-range, not deep-page).
-/// Both WarmStart (compiled query plans cached) and ColdStart (fresh DbContext, service provider not shared)
-/// scenarios are measured to capture both steady-state and startup-time costs.
-/// </remarks>
 [MemoryDiagnoser]
 public class EFCoreBenchmarks
 {
-    /// <summary>The number of rows seeded into the benchmark PostgreSQL instance.</summary>
-    /// <remarks>
-    /// Previously set to 10,000 — but the README and all published benchmark comparisons claim 100,000 rows.
-    /// F-012: Corrected to 100,000 to match the documented dataset and restore benchmark credibility.
-    /// </remarks>
     private const int DatasetSize = 100_000;
 
-    /// <summary>The page size used for all benchmarks.</summary>
     private const int PageSize = 100;
 
-    /// <summary>The number of rows skipped to access page 50 (mid-range, not deep-page).</summary>
+    /// <summary>Specifies the number of rows skipped to access page 50.</summary>
     private const int CursorOffset = (50 - 1) * PageSize; // = 4900
 
     private PostgreSqlContainer _postgreSqlContainer = null!;
@@ -91,7 +75,8 @@ public class EFCoreBenchmarks
     [Benchmark]
     public async Task<object> WarmStart_Keyset()
     {
-        var cursor = HmacCursorEncoder.DevelopmentDefault.Encode(CursorOffset.ToString());
+        var fp = _dbContext.Users.AsNoTracking().Keyset(new CursorPaginationParameters { First = PageSize }).Ascending(u => u.Id).GetKeysetSchemaFingerprint();
+        var cursor = HmacCursorEncoder.DevelopmentDefault.Encode($"M|v2|{fp}|{CursorOffset}");
         var pagedParams = new CursorPaginationParameters { First = PageSize, After = cursor };
         return await _dbContext.Users
             .Keyset(pagedParams)
@@ -111,10 +96,6 @@ public class EFCoreBenchmarks
             .ToListAsync();
     }
 
-    /// <summary>
-    /// Comparable X.PagedList benchmark using the same offset (page 50, pageSize 100, dataset 100,000).
-    /// F-013: Added to make the README comparative numbers reproducible from the repository.
-    /// </summary>
     [Benchmark]
     public async Task<object> WarmStart_XPagedList()
     {
@@ -146,7 +127,8 @@ public class EFCoreBenchmarks
             .Options;
 
         using var ctx = new BenchmarkDbContext(options);
-        var cursor = HmacCursorEncoder.DevelopmentDefault.Encode(CursorOffset.ToString());
+        var fp = ctx.Users.AsNoTracking().Keyset(new CursorPaginationParameters { First = PageSize }).Ascending(u => u.Id).GetKeysetSchemaFingerprint();
+        var cursor = HmacCursorEncoder.DevelopmentDefault.Encode($"M|v2|{fp}|{CursorOffset}");
         var pagedParams = new CursorPaginationParameters { First = PageSize, After = cursor };
         return await ctx.Users
             .Keyset(pagedParams)
@@ -172,10 +154,6 @@ public class EFCoreBenchmarks
             .ToListAsync();
     }
 
-    /// <summary>
-    /// Comparable X.PagedList cold-start benchmark (fresh DbContext, forced service-provider rebuild).
-    /// F-013: Added to make the README comparative numbers reproducible from the repository.
-    /// </summary>
     [Benchmark]
     public async Task<object> ColdStart_XPagedList()
     {

@@ -11,7 +11,6 @@ namespace EricksonLopez.Pagination.Dapper;
 /// </summary>
 public sealed partial class CursorSqlBuilder
 {
-    // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
     private string _select = "*";
     private string _from = string.Empty;
     private string? _where;
@@ -19,24 +18,206 @@ public sealed partial class CursorSqlBuilder
     private string _cursorParameterName = "@Cursor";
     private string _limitParameterName = "@__Pagination_Limit__";
     private DatabaseDialect _dialect = DatabaseDialect.PostgreSql;
+    private bool _hasCustomParameters;
 
 
+
+    /// <summary>
+    /// Gets the number of ORDER BY columns configured in the builder.
+    /// </summary>
+    internal int OrderByCount => _orderBy.Count;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ValidTableNameRegex();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(\*|[a-zA-Z_][a-zA-Z0-9_]*\.\*|[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*(\s+AS\s+[a-zA-Z_][a-zA-Z0-9_]*)?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ValidSelectColumnRegex();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(UNION|INTERSECT|EXCEPT|DROP|ALTER|TRUNCATE|EXEC|EXECUTE|INSERT|UPDATE|DELETE|CREATE|GRANT|REVOKE|MERGE|SHUTDOWN|WAITFOR|INTO)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ForbiddenWhereKeywordRegex();
+
+    internal static void ValidateTableName(string table)
+    {
+        if (string.IsNullOrWhiteSpace(table))
+        {
+            throw new ArgumentException("Table name cannot be null or whitespace.", nameof(table));
+        }
+
+        if (table.Length > 200)
+        {
+            throw new ArgumentException("Table name too long.", nameof(table));
+        }
+
+        if (!ValidTableNameRegex().IsMatch(table))
+        {
+            throw new ArgumentException($"Invalid characters in table name: '{table}'. Table names must be valid SQL identifiers.", nameof(table));
+        }
+    }
+
+    internal static void ValidateSelectColumns(string columns)
+    {
+        if (string.IsNullOrWhiteSpace(columns))
+        {
+            throw new ArgumentException("Select column list cannot be null or whitespace.", nameof(columns));
+        }
+
+        if (columns.Length > 2000)
+        {
+            throw new ArgumentException("Select column list too long.", nameof(columns));
+        }
+
+        var parts = columns.Split(',');
+        foreach (var rawPart in parts)
+        {
+            var part = rawPart.Trim();
+            if (part.Length == 0 || !ValidSelectColumnRegex().IsMatch(part))
+            {
+                throw new ArgumentException($"Invalid column projection in SELECT list: '{part}'.", nameof(columns));
+            }
+        }
+    }
+
+    internal static void ValidateWhereCondition(string condition, DatabaseDialect dialect = DatabaseDialect.PostgreSql)
+    {
+        if (string.IsNullOrWhiteSpace(condition))
+        {
+            throw new ArgumentException("WHERE condition cannot be null or whitespace.", nameof(condition));
+        }
+
+        if (condition.Length > 4000)
+        {
+            throw new ArgumentException("WHERE condition too long.", nameof(condition));
+        }
+
+        if (condition.Contains('\0'))
+        {
+            throw new ArgumentException("WHERE condition contains NUL character.", nameof(condition));
+        }
+
+        var outsideQuotes = new StringBuilder(condition.Length);
+        bool inSingleQuote = false;
+        int parenDepth = 0;
+
+        for (int i = 0; i < condition.Length; i++)
+        {
+            char c = condition[i];
+            if (c == '\'')
+            {
+                if (inSingleQuote && i + 1 < condition.Length && condition[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inSingleQuote = !inSingleQuote;
+                outsideQuotes.Append(' ');
+                continue;
+            }
+
+            if (inSingleQuote)
+            {
+                if (c == '\\')
+                {
+                    throw new ArgumentException(
+                        "Backslash escapes inside string literals are not permitted in WHERE conditions.",
+                        nameof(condition));
+                }
+
+                continue;
+            }
+
+            if (c == '$')
+            {
+                int scanIndex = i;
+                if (SqlStatementAnalyzer.TrySkipDollarQuotedString(condition, ref scanIndex, out bool isTerminated))
+                {
+                    if (dialect != DatabaseDialect.PostgreSql)
+                    {
+                        throw new ArgumentException(
+                            $"Dollar-quoted string literals are only supported for PostgreSQL dialect, not '{dialect}'.",
+                            nameof(condition));
+                    }
+
+                    if (!isTerminated)
+                    {
+                        throw new ArgumentException("Unterminated dollar-quoted string literal in WHERE condition.", nameof(condition));
+                    }
+
+                    outsideQuotes.Append(' ');
+                    i = scanIndex - 1;
+                    continue;
+                }
+            }
+
+            if (c == ';')
+            {
+                throw new ArgumentException("Semicolons are not permitted in WHERE conditions.", nameof(condition));
+            }
+
+            if (c == '#' || c == '"' || c == '`')
+            {
+                throw new ArgumentException($"Unsupported or unsafe character '{c}' in WHERE condition.", nameof(condition));
+            }
+
+            if (c == '-' && i + 1 < condition.Length && condition[i + 1] == '-')
+            {
+                throw new ArgumentException("SQL line comments are not permitted in WHERE conditions.", nameof(condition));
+            }
+
+            if (c == '/' && i + 1 < condition.Length && condition[i + 1] == '*')
+            {
+                throw new ArgumentException("SQL block comments are not permitted in WHERE conditions.", nameof(condition));
+            }
+
+            if (c == '*' && i + 1 < condition.Length && condition[i + 1] == '/')
+            {
+                throw new ArgumentException("SQL block comments are not permitted in WHERE conditions.", nameof(condition));
+            }
+
+            if (c == '(')
+            {
+                parenDepth++;
+            }
+            else if (c == ')')
+            {
+                parenDepth--;
+                if (parenDepth < 0)
+                {
+                    throw new ArgumentException("Unbalanced closing parenthesis in WHERE condition.", nameof(condition));
+                }
+            }
+
+            outsideQuotes.Append(c);
+        }
+
+        if (inSingleQuote)
+        {
+            throw new ArgumentException("Unterminated string literal in WHERE condition.", nameof(condition));
+        }
+
+        if (parenDepth != 0)
+        {
+            throw new ArgumentException("Unbalanced parentheses in WHERE condition.", nameof(condition));
+        }
+
+        var unquoted = outsideQuotes.ToString();
+        if (ForbiddenWhereKeywordRegex().IsMatch(unquoted))
+        {
+            throw new ArgumentException("Forbidden SQL keyword detected in WHERE condition.", nameof(condition));
+        }
+    }
 
     internal static void ValidateColumnName(string columnName)
     {
-        // Stryker disable all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         if (columnName.Length > 200)
         {
             throw new ArgumentException("Column name too long.");
         }
 
         SortParameters.ValidateColumnName(columnName);
-        // Stryker restore all
     }
 
     internal static void ValidateParameterName(string paramName)
     {
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         if (paramName.Length > 200)
         {
             throw new ArgumentException("Parameter name too long.");
@@ -47,7 +228,6 @@ public sealed partial class CursorSqlBuilder
             paramName = paramName.Substring(1);
         }
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         SortParameters.ValidateColumnName(paramName);
     }
 
@@ -56,12 +236,12 @@ public sealed partial class CursorSqlBuilder
     /// </summary>
     /// <param name="columns">The column list to select.</param>
     /// <returns>The current <see cref="CursorSqlBuilder"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="columns"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="columns"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="columns"/> contains invalid or unsafe projection tokens.</exception>
     public CursorSqlBuilder Select([System.Diagnostics.CodeAnalysis.StringSyntax("sql")] string columns)
     {
         ArgumentNullException.ThrowIfNull(columns);
-        // Selection validation is not performed in runtime.
-        // Handled by StringSyntaxAttribute or specific validation.
+        ValidateSelectColumns(columns);
         _select = columns;
         return this;
     }
@@ -71,9 +251,20 @@ public sealed partial class CursorSqlBuilder
     /// </summary>
     /// <param name="dialect">The target database dialect.</param>
     /// <returns>The current <see cref="CursorSqlBuilder"/> instance.</returns>
+    /// <exception cref="ArgumentException">An existing WHERE condition is invalid for the specified <paramref name="dialect"/>.</exception>
     public CursorSqlBuilder UseDialect(DatabaseDialect dialect)
     {
         _dialect = dialect;
+        if (_where is not null)
+        {
+            ValidateWhereCondition(_where, _dialect);
+        }
+        if (!_hasCustomParameters)
+        {
+            string prefix = dialect == DatabaseDialect.Oracle ? ":" : "@";
+            _cursorParameterName = prefix + "Cursor";
+            _limitParameterName = prefix + "__Pagination_Limit__";
+        }
         return this;
     }
 
@@ -82,10 +273,12 @@ public sealed partial class CursorSqlBuilder
     /// </summary>
     /// <param name="table">The table or view expression.</param>
     /// <returns>The current <see cref="CursorSqlBuilder"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="table"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="table"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="table"/> is empty, whitespace, too long, or contains invalid SQL identifier characters.</exception>
     public CursorSqlBuilder From([System.Diagnostics.CodeAnalysis.StringSyntax("sql")] string table)
     {
         ArgumentNullException.ThrowIfNull(table);
+        ValidateTableName(table);
         _from = table;
         return this;
     }
@@ -95,22 +288,24 @@ public sealed partial class CursorSqlBuilder
     /// </summary>
     /// <param name="condition">The SQL filter condition.</param>
     /// <returns>The current <see cref="CursorSqlBuilder"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="condition"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="condition"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="condition"/> is empty, unbalanced, contains comments, semicolons, or forbidden SQL keywords.</exception>
     public CursorSqlBuilder Where([System.Diagnostics.CodeAnalysis.StringSyntax("sql")] string condition)
     {
         ArgumentNullException.ThrowIfNull(condition);
+        ValidateWhereCondition(condition, _dialect);
         _where = condition;
         return this;
     }
 
     /// <summary>
-    /// Specifies the primary sorting column and direction for keyset pagination.
+    /// Replaces any prior sort clauses with the primary keyset ordering column and direction.
     /// </summary>
-    /// <param name="column">The column name to sort by.</param>
-    /// <param name="direction">The sorting direction.</param>
-    /// <returns>The current <see cref="CursorSqlBuilder"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="column"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="column"/> is invalid or exceeds maximum length</exception>
+    /// <param name="column">Validated SQL column identifier used as the primary keyset sort key.</param>
+    /// <param name="direction">Ordering direction applied to <paramref name="column"/>; defaults to <see cref="SortDirection.Ascending"/>.</param>
+    /// <returns>This <see cref="CursorSqlBuilder"/> instance for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="column"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="column"/> fails identifier validation or exceeds maximum length.</exception>
     public CursorSqlBuilder OrderBy([System.Diagnostics.CodeAnalysis.StringSyntax("sql")] string column, SortDirection direction = SortDirection.Ascending)
     {
         ArgumentNullException.ThrowIfNull(column);
@@ -121,18 +316,17 @@ public sealed partial class CursorSqlBuilder
     }
 
     /// <summary>
-    /// Specifies a secondary sorting column and direction for tie-breaking in keyset pagination.
+    /// Appends a secondary tie-breaker sort column to the keyset ordering tuple after <see cref="OrderBy"/>.
     /// </summary>
-    /// <param name="column">The column name to sort by.</param>
-    /// <param name="direction">The sorting direction.</param>
-    /// <returns>The current <see cref="CursorSqlBuilder"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="column"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="column"/> is invalid or exceeds maximum length</exception>
-    /// <exception cref="InvalidOperationException"><see cref="OrderBy"/> has not been called prior to this method</exception>
+    /// <param name="column">Validated SQL column identifier appended as a tie-breaker key.</param>
+    /// <param name="direction">Ordering direction applied to <paramref name="column"/>; defaults to <see cref="SortDirection.Ascending"/>.</param>
+    /// <returns>This <see cref="CursorSqlBuilder"/> instance for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="column"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="column"/> fails identifier validation or exceeds maximum length.</exception>
+    /// <exception cref="InvalidOperationException"><see cref="OrderBy"/> has not been called prior to this method.</exception>
     public CursorSqlBuilder ThenBy([System.Diagnostics.CodeAnalysis.StringSyntax("sql")] string column, SortDirection direction = SortDirection.Ascending)
     {
         ArgumentNullException.ThrowIfNull(column);
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         ValidateColumnName(column);
         if (_orderBy.Count == 0)
         {
@@ -148,17 +342,17 @@ public sealed partial class CursorSqlBuilder
     /// <param name="cursorParam">The parameter prefix or name for the cursor value.</param>
     /// <param name="limitParam">The parameter name for the row limit.</param>
     /// <returns>The current <see cref="CursorSqlBuilder"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="cursorParam"/> or <paramref name="limitParam"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="cursorParam"/> or <paramref name="limitParam"/> is invalid</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="cursorParam"/> or <paramref name="limitParam"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="cursorParam"/> or <paramref name="limitParam"/> is invalid.</exception>
     public CursorSqlBuilder WithParameters(string cursorParam = "@Cursor", string limitParam = "@__Pagination_Limit__")
     {
         ArgumentNullException.ThrowIfNull(cursorParam);
         ValidateParameterName(cursorParam);
         ArgumentNullException.ThrowIfNull(limitParam);
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         ValidateParameterName(limitParam);
         _cursorParameterName = cursorParam;
         _limitParameterName = limitParam;
+        _hasCustomParameters = true;
         return this;
     }
 
@@ -167,7 +361,7 @@ public sealed partial class CursorSqlBuilder
     /// </summary>
     /// <param name="parameters">The cursor pagination parameters containing window and direction information.</param>
     /// <returns>The generated SQL query string.</returns>
-    /// <exception cref="InvalidOperationException">The FROM clause or ORDER BY clause is missing</exception>
+    /// <exception cref="InvalidOperationException">The FROM clause or ORDER BY clause is missing.</exception>
     public string Build(CursorPaginationParameters parameters)
     {
         if (string.IsNullOrWhiteSpace(_from))
@@ -175,20 +369,23 @@ public sealed partial class CursorSqlBuilder
         if (_orderBy.Count == 0)
             throw new InvalidOperationException("The ORDER BY column must be specified.");
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-        var isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
-        var hasCursor = (isBackward && parameters.Before != null) || (!isBackward && parameters.After != null);
+        var isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
+        var hasCursor = isBackward ? !string.IsNullOrEmpty(parameters.Before) : !string.IsNullOrEmpty(parameters.After);
 
         var sb = new StringBuilder();
         sb.Append("SELECT ").Append(_select).Append(" FROM ").Append(_from);
 
         var hasBaseWhere = !string.IsNullOrWhiteSpace(_where);
+        if (hasBaseWhere)
+        {
+            ValidateWhereCondition(_where!, _dialect);
+        }
         if (hasBaseWhere || hasCursor)
         {
             sb.Append(" WHERE ");
             if (hasBaseWhere)
             {
-                sb.Append("(").Append(_where).Append(")");
+                sb.Append('(').Append(_where).Append(')');
             }
 
             if (hasCursor)
@@ -196,50 +393,46 @@ public sealed partial class CursorSqlBuilder
                 if (hasBaseWhere)
                     sb.Append(" AND ");
 
-                // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-                bool allSameDirection = _orderBy.Count > 0;
-                // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-                var firstDirection = _orderBy.Count > 0 ? _orderBy[0].Direction : SortDirection.Ascending;
+                bool allSameDirection = true;
+                var firstDirection = _orderBy[0].Direction;
                 for (int i = 1; i < _orderBy.Count; i++)
                 {
                     if (_orderBy[i].Direction != firstDirection)
                     {
                         allSameDirection = false;
-                        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
                         break;
                     }
                 }
 
                 if ((_dialect == DatabaseDialect.PostgreSql || _dialect == DatabaseDialect.MySql) && allSameDirection && _orderBy.Count > 1)
                 {
-                    sb.Append("(");
+                    sb.Append('(');
                     for (int i = 0; i < _orderBy.Count; i++)
                     {
                         if (i > 0) sb.Append(", ");
                         sb.Append(_orderBy[i].Column);
                     }
-                    sb.Append(")");
+                    sb.Append(')');
 
                     var isAscending = firstDirection == SortDirection.Ascending;
                     var useGreaterThan = isBackward ? !isAscending : isAscending;
                     sb.Append(useGreaterThan ? " > " : " < ");
 
-                    sb.Append("(");
+                    sb.Append('(');
                     for (int i = 0; i < _orderBy.Count; i++)
                     {
                         if (i > 0) sb.Append(", ");
                         sb.Append(_cursorParameterName).Append(i);
                     }
-                    sb.Append(")");
+                    sb.Append(')');
                 }
                 else
                 {
-                    sb.Append("(");
-                    // Stryker disable all : Equivalent mutants and edge cases safely ignored
+                    sb.Append('(');
                     for (int i = 0; i < _orderBy.Count; i++)
                     {
                         if (i > 0) sb.Append(" OR ");
-                        sb.Append("(");
+                        sb.Append('(');
                         for (int j = 0; j <= i; j++)
                         {
                             var col = _orderBy[j];
@@ -256,10 +449,9 @@ public sealed partial class CursorSqlBuilder
                                 sb.Append(col.Column).Append(" = ").Append(paramName);
                             }
                         }
-                        sb.Append(")");
+                        sb.Append(')');
                     }
-                    // Stryker restore all
-                    sb.Append(")");
+                    sb.Append(')');
                 }
             }
         }
@@ -274,7 +466,7 @@ public sealed partial class CursorSqlBuilder
             sb.Append(col.Column).Append(currentAscending ? " ASC" : " DESC");
         }
 
-        if (_dialect == DatabaseDialect.SqlServer)
+        if (_dialect == DatabaseDialect.SqlServer || _dialect == DatabaseDialect.Oracle)
         {
             sb.Append(" OFFSET 0 ROWS FETCH NEXT ").Append(_limitParameterName).Append(" ROWS ONLY");
         }

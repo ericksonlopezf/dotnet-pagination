@@ -41,10 +41,10 @@ Every test method name must consist of exactly three segments separated by singl
 ### 2. Local Suppression of Analyzer Rule IDE1006
 To eliminate false-positive build failures under <TreatWarningsAsErrors>true</TreatWarningsAsErrors> without compromising production standards, we establish a **local scoping policy**:
 
-1. **Scoped Bounded Suppression:** We disable IDE1006 **exclusively within the 	ests/ directory tree** using a local 	ests/.editorconfig.
+1. **Scoped Bounded Suppression:** We disable IDE1006 **exclusively within the `tests/` directory tree** using a local `tests/.editorconfig`.
 2. **Production Invariance:** The root .editorconfig preserves strict PascalCase enforcement across all production assemblies (src/).
 
-#### Configuration (	ests/.editorconfig):
+#### Configuration (`tests/.editorconfig`):
 ```ini
 [*.cs]
 # Disables IDE1006 (Naming Rule Violation) specifically for test projects
@@ -62,7 +62,7 @@ dotnet_diagnostic.IDE1006.severity = none
 
 ### Negative
 - **Deviates from BCL Production Conventions:** Test method names deliberately violate standard PascalCase method rules.
-- **Requires Governance via EditorConfig:** Teams must maintain the isolated 	ests/.editorconfig across all testing directories.
+- **Requires Governance via EditorConfig:** Teams must maintain the isolated `tests/.editorconfig` across all testing directories.
 
 ## References
 - Osherove, Roy. *The Art of Unit Testing: with examples in C#*. Manning Publications.

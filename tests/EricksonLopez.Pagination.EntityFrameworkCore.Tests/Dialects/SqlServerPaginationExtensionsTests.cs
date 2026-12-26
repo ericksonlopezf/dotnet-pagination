@@ -171,6 +171,16 @@ public class SqlServerPaginationExtensionsTests
         count.Should().Be(5000L);
         _command.Received(1).Transaction = dbTransaction;
     }
+
+    [Fact]
+    public async Task GetApproximateCountAsync_EmptySchemaName_SkipsSchemaRegexAndExecutes()
+    {
+        _connection.State.Returns(ConnectionState.Open);
+        _command.ExecuteScalarAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<object?>(88L));
+
+        var count = await SqlServerPaginationExtensions.GetApproximateCountAsync(_dbContext, "users", schemaName: "");
+        count.Should().Be(88L);
+    }
 }
 
 

@@ -1,22 +1,20 @@
-# ADR-0008: Cursor Decode Mechanism — ICursorDecoderRegistry over Unsafe.As
+# ADR-0008: Cursor Decode Mechanism — ICursorDecoderRegistry and Type-Checked Primitive Unboxing
 
 ## Status
-Accepted — August 2026
+Amended — December 2026 (Updated from August 2026)
 
 ## Date
-2026-09-04
+2026-09-04 (Amended: 2026-12-23)
 
 ## Context
 
-An earlier engineering document (the "CURRENT STATE" audit prompt) described the cursor decode path as using:
+An earlier revision of this ADR stated that *"No `Unsafe.As` is used anywhere in the cursor decoding path."* In practice, after parsing a raw cursor token string (`TryParse` / `Parse` via `CultureInfo.InvariantCulture`), returning a concrete primitive value (`float`, `double`, `Guid`, `DateTime`, `DateTimeOffset`, `TimeSpan`, `DateOnly`, `TimeOnly`, `int`, `long`, etc.) as generic `TKey` without boxing in C# requires a type-checked identity reinterpretation when `typeof(TKey) == typeof(TParsed)`.
 
-> `Unsafe.As<int, TKey>(ref i)` — zero-allocation boxing-free conversion in `CursorPaginationParametersExtensions.cs:86`
-
-This claim was incorrect. The current implementation in `CursorPaginationParametersExtensions.cs` uses `ICursorDecoderRegistry` with a runtime fallback using `ValueCoercer.TryCoerce`. No `Unsafe.As` is used anywhere in the cursor decoding path.
+Accordingly, `CursorPaginationParametersExtensions.cs` (`L414–L454`) and `DbConnectionCursorExtensions.cs` (`L415–L424`) pair `ICursorDecoderRegistry` (and `ValueCoercer.TryCoerce` fallback) with guarded `Unsafe.As<TParsed, TKey>(ref parsed)` conversions strictly preceded by `typeof(TKey) == typeof(TParsed)`.
 
 ## Decision
 
-Use `ICursorDecoderRegistry` + `ValueCoercer.TryCoerce` as the cursor decode mechanism. Do **not** use `Unsafe.As<TSource, TDest>`.
+Use `ICursorDecoderRegistry` for extensible and AOT-generated custom cursor key types, `ValueCoercer.TryCoerce` as the non-AOT reflection fallback, and strictly type-checked (`typeof(TKey) == typeof(TParsed)`) `Unsafe.As<TParsed, TKey>` **only** after text parsing to avoid boxing primitive value types on the hot decoding path. Do **not** use unguarded `Unsafe.As<TSource, TDest>` across mismatched types.
 
 ## Rationale
 

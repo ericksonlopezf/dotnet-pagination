@@ -28,10 +28,10 @@ public class PaginationExpressionCacheTests
         var sortCacheKeyType = typeof(PaginationCoreOptions).Assembly.GetType("EricksonLopez.Pagination.PaginationExpressionCache+SortCacheKey")!;
         var delegateCacheKeyType = typeof(PaginationCoreOptions).Assembly.GetType("EricksonLopez.Pagination.PaginationExpressionCache+DelegateCacheKey")!;
 
-        var filterKey1 = Activator.CreateInstance(filterCacheKeyType, typeof(object), "f1", FilterUnknownFieldBehavior.ThrowException, 10, null, 10)!;
-        var filterKey2 = Activator.CreateInstance(filterCacheKeyType, typeof(object), "f1", FilterUnknownFieldBehavior.ThrowException, 10, null, 10)!;
-        var filterKey3 = Activator.CreateInstance(filterCacheKeyType, typeof(string), "f2", FilterUnknownFieldBehavior.ThrowException, 10, null, 10)!;
-        var filterKey4 = Activator.CreateInstance(filterCacheKeyType, typeof(string), null, FilterUnknownFieldBehavior.ThrowException, 10, null, 10)!;
+        var filterKey1 = Activator.CreateInstance(filterCacheKeyType, typeof(object), "f1", FilterUnknownFieldBehavior.ThrowException, 10, null, 10, 3)!;
+        var filterKey2 = Activator.CreateInstance(filterCacheKeyType, typeof(object), "f1", FilterUnknownFieldBehavior.ThrowException, 10, null, 10, 3)!;
+        var filterKey3 = Activator.CreateInstance(filterCacheKeyType, typeof(string), "f2", FilterUnknownFieldBehavior.ThrowException, 10, null, 10, 3)!;
+        var filterKey4 = Activator.CreateInstance(filterCacheKeyType, typeof(string), null, FilterUnknownFieldBehavior.ThrowException, 10, null, 10, 3)!;
 
         var sortKey1 = Activator.CreateInstance(sortCacheKeyType, typeof(object), "s1")!;
         var sortKey2 = Activator.CreateInstance(sortCacheKeyType, typeof(object), "s1")!;

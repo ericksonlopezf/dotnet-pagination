@@ -8,35 +8,35 @@ All workflows are located in the `.github/workflows/` directory.
 ## 1. End-to-End CI/CD Pipeline Architecture
 
 ```mermaid
-graph TD
+flowchart TD
     subgraph "Pull Request / Feature Branch Flow"
-        PR[PR to main / develop] --> CI_Orch[CI Workflow: ci.yml]
-        PR --> Comp[Compliance Gate: repo-compliance.yml]
-        PR --> BenchGate[Benchmark Regression Gate: benchmark-regression-gate.yml]
-        
-        CI_Orch --> BuildTest[dotnet-build-test.yml: Build, Test & Coverage]
-        CI_Orch --> AotSmoke[aot-smoke-test.yml: NativeAOT Publish & Exec]
-        
-        BuildTest --> Sonar[SonarCloud Analysis]
-        BuildTest --> Codecov[Codecov Report Upload]
-        BenchGate --> EvalGate[verify-benchmark-gate.ps1: Zero Alloc & Latency <5%]
+        PR["PR to main / develop"] --> CI_Orch["CI Workflow: ci.yml"]
+        PR --> Comp["Compliance Gate: repo-compliance.yml"]
+        PR --> BenchGate["Benchmark Regression Gate: benchmark-regression-gate.yml"]
+
+        CI_Orch --> BuildTest["dotnet-build-test.yml: Build, Test & Coverage"]
+        CI_Orch --> AotSmoke["aot-smoke-test.yml: NativeAOT Publish & Exec"]
+
+        BuildTest --> Sonar["SonarCloud Analysis"]
+        BuildTest --> Codecov["Codecov Report Upload"]
+        BenchGate --> EvalGate["verify-benchmark-gate.ps1: Zero Alloc & Latency < 5%"]
     end
 
     subgraph "Main Branch Pipeline"
-        MergePR{Merge to main} --> PushCI[CI / Compliance Workflows]
-        MergePR --> StrykerRun["Mutation Testing: mutation-testing.yml<br/>(timeout: 240m, weekly schedule / push)"]
-        StrykerRun --> StrykerScore["Record Score & Status<br/>mutation-testing/stryker (Threshold ≥95%)"]
-        MergePR --> RelPlease["Release Please: release-please.yml<br/>(Changelog & Version Bump PR)"]
+        MergePR{"Merge to main"} --> PushCI["CI / Compliance Workflows"]
+        MergePR --> StrykerRun["Mutation Testing: mutation-testing.yml (240m)"]
+        StrykerRun --> StrykerScore["Record Score: mutation-testing/stryker (>= 95%)"]
+        MergePR --> RelPlease["Release Please: release-please.yml"]
     end
 
     subgraph "Automated Release & Publishing Flow"
-        RelMerge[Merge Release PR / Tag v*.*.*] --> TriggerPub["Trigger publish.yml (workflow_dispatch / tag)"]
-        TriggerPub --> GateCheck{"Verify Mutation Gate<br/>verify-mutation-gate.js (Score ≥95%)"}
-        StrykerScore -.->|Status Check| GateCheck
+        RelMerge["Merge Release PR / Tag"] --> TriggerPub["Trigger publish.yml"]
+        TriggerPub --> GateCheck{"Verify Mutation Gate (>= 95%)"}
+        StrykerScore -.->|"Status Check"| GateCheck
         GateCheck -->|Pass| PackAll["dotnet pack (17 Ecosystem Packages)"]
-        GateCheck -->|Fail| BlockPub["❌ Abort Release: Mutation Gate Unmet"]
-        PackAll --> Attest["Sigstore Build Provenance<br/>(actions/attest-build-provenance@v2)"]
-        Attest --> OIDC["NuGet OIDC Login<br/>(NuGet/login@v1)"]
+        GateCheck -->|Fail| BlockPub["Abort Release: Mutation Gate Unmet"]
+        PackAll --> Attest["Sigstore Build Provenance"]
+        Attest --> OIDC["NuGet OIDC Login"]
         OIDC --> NugetPush["dotnet nuget push (--skip-duplicate)"]
         NugetPush --> GhRel["Create GitHub Release with .nupkg assets"]
     end
@@ -52,11 +52,11 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 |---|---|---|---|
 | `.github/workflows/ci.yml` | `CI` | `push`, `pull_request` (`main`, `develop`) | Master orchestrator invoking `dotnet-build-test.yml` and `aot-smoke-test.yml` in parallel. |
 | `.github/workflows/dotnet-build-test.yml` | `Reusable — .NET Build & Test` | `workflow_call` | Solution build, test runner with coverage (OpenCover/Cobertura), SonarCloud analysis, Codecov upload. |
-| `.github/workflows/aot-smoke-test.yml` | `NativeAOT Smoke Test` | `workflow_call`, `push`, `pull_request` (`main`, `develop`), `workflow_dispatch` | Compiles and executes `EricksonLopez.Pagination.AotTest` as native binary (`PublishAot=true`). |
-| `.github/workflows/repo-compliance.yml` | `Repository Compliance` | `push`, `pull_request` (`main`, `develop`) | Enforces architectural boundaries, naming conventions, CPM alignment via `scripts/verify-compliance.ps1`. |
+| `.github/workflows/aot-smoke-test.yml` | `NativeAOT Smoke Test` | `workflow_call`, `push`, `pull_request` (`main`), `workflow_dispatch` | Compiles and executes `EricksonLopez.Pagination.AotSmokeTest` as a native binary (`PublishAot=true`). |
+| `.github/workflows/repo-compliance.yml` | `Repository Compliance` | `push`, `pull_request` (`main`) | Enforces architectural boundaries, naming conventions, CPM alignment via `scripts/verify-compliance.ps1`. |
 | `.github/workflows/benchmark-regression-gate.yml` | `Benchmark Regression Gate` | `pull_request` (`main`, `develop` on `src/**`, `benchmarks/**`), `workflow_dispatch` | Validates heap zero-allocation and max 5% latency regression against baseline via `scripts/verify-benchmark-gate.ps1`. |
-| `.github/workflows/benchmark.yml` | `Benchmarks` | `push`, `pull_request` (`main`) | Automated micro-benchmarking using BenchmarkDotNet and artifact upload. |
-| `.github/workflows/mutation-testing.yml` | `Mutation Testing` | `push` (`main`), `schedule` (weekly Sun 04:00 UTC), `workflow_dispatch` | Solution-wide Stryker.NET mutation testing, commit status publication, 95% quality gate enforcement. |
+| `.github/workflows/nightly.yml` | `Nightly Deep Validation` | `schedule` (`0 2 * * *` daily UTC), `workflow_dispatch` | Runs full Release compliance, full test suite, benchmark regression gate, and triggers full 17-package Stryker mutation matrix. |
+| `.github/workflows/mutation-testing.yml` | `Mutation Testing (Stryker)` | `workflow_call`, `schedule` (weekly Mon 04:00 UTC), `workflow_dispatch` | Solution-wide 17-package Stryker.NET mutation testing, commit status publication (`mutation-testing/stryker`), and 95% break gate enforcement. |
 | `.github/workflows/release-please.yml` | `Release Please` | `push` (`main`) | Automates Conventional Commits parsing, CHANGELOG generation, release PR creation, and dispatch to `publish.yml`. |
 | `.github/workflows/publish.yml` | `Publish NuGet Packages` | `push` tags (`v*.*.*`), `workflow_dispatch` | Validates deferred mutation gate, packs 17 packages, signs with SNK, generates Sigstore provenance, pushes to NuGet via OIDC. |
 
@@ -66,7 +66,7 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 
 ### 1. Master CI Orchestrator (`ci.yml`)
 * **File**: `.github/workflows/ci.yml`
-* **Trigger**: `push` and `pull_request` targeting `main` and `develop`.
+* **Trigger**: `push` and `pull_request` targeting `main`.
 * **Jobs**:
   - `build-and-test`: Calls `./.github/workflows/dotnet-build-test.yml` with input `artifact-name: test-results`.
   - `aot-smoke-test`: Calls `./.github/workflows/aot-smoke-test.yml`. Runs concurrently with `build-and-test` to keep wall-clock time minimal.
@@ -82,20 +82,20 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
   - `upload-coverage` (boolean, default: `true`): Flag to upload coverage to Codecov.
   - `artifact-name` (string, default: `test-results`): Name of uploaded artifact.
 * **Steps**:
-  1. Checks out repository via `actions/checkout@v4`.
-  2. Sets up .NET SDK via `actions/setup-dotnet@v4`.
-  3. Decodes `SNK_KEY` to `DummyDevelopmentKey.snk` if provided.
-  4. Sets up Java 17 Zulu and installs `dotnet-sonarscanner`.
+  1. Checks out repository via SHA-pinned `actions/checkout` (`v7.0.1`).
+  2. Sets up .NET SDK via SHA-pinned `actions/setup-dotnet` (`v4.3.1`).
+  3. Decodes `SNK_KEY` to `EricksonLopez.snk` if provided.
+  4. Sets up Java 17 Zulu (`actions/setup-java`, `v6.0.1`) and installs `dotnet-sonarscanner`.
   5. Initiates SonarScanner with OpenCover report path (`**/coverage.opencover.xml`) and explicit exclusion rules.
   6. Compiles `EricksonLopez.Pagination.slnx` in `Release` configuration.
   7. Executes tests with TRX logger and `XPlat Code Coverage` (dual output: `opencover` and `cobertura`).
   8. Finalizes SonarScanner analysis.
-  9. Uploads `./test-results/` via `actions/upload-artifact@v4`.
-  10. Publishes coverage to Codecov via `codecov/codecov-action@v4` with `flags: unittests`.
+  9. Uploads `./test-results/` via SHA-pinned `actions/upload-artifact` (`v7.0.1`).
+  10. Publishes coverage to Codecov via SHA-pinned `codecov/codecov-action` (`v5.5.5`) with `flags: unittests`.
 
 ### 3. Native AOT Smoke Test (`aot-smoke-test.yml`)
 * **File**: `.github/workflows/aot-smoke-test.yml`
-* **Trigger**: `workflow_call`, `push` (`main`, `develop`), `pull_request` (`main`, `develop`), `workflow_dispatch`.
+* **Trigger**: `workflow_call`, `push` (`main`), `pull_request` (`main`), `workflow_dispatch`.
 * **Environment**: `ubuntu-latest`, timeout 20 minutes.
 * **Prerequisites**: Installs Linux native toolchain: `clang`, `lld`, `zlib1g-dev`.
 * **Execution**:
@@ -106,7 +106,7 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 
 ### 4. Repository Compliance Gate (`repo-compliance.yml`)
 * **File**: `.github/workflows/repo-compliance.yml`
-* **Trigger**: `push` and `pull_request` targeting `main` and `develop`.
+* **Trigger**: `push` and `pull_request` targeting `main`.
 * **Execution**: Runs `./scripts/verify-compliance.ps1` in PowerShell 7 (`pwsh`).
 * **Enforced Invariants**:
   - Central Package Management (CPM) integrity across all `.csproj` files.
@@ -121,21 +121,21 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 * **Trigger**: `pull_request` targeting `main`, `develop` when changes touch `src/**` or `benchmarks/**`, and `workflow_dispatch`.
 * **Inputs**: `threshold` (default: `"5"` percent).
 * **Execution**:
-  - Sets up multi-targeted .NET SDKs (`8.0.x`, `9.0.x`, `10.0.x`).
+  - Sets up .NET 10 SDK (`10.0.x`).
   - Executes BenchmarkDotNet suite on `tests/EricksonLopez.Pagination.Benchmarks/EricksonLopez.Pagination.Benchmarks.csproj` under `--framework net10.0 --job short --exporters json --memory`.
   - Evaluates `./scripts/verify-benchmark-gate.ps1` comparing results against `./benchmarks/results/baseline.json`:
     1. **Heap Allocation Invariant**: Ensures `0 B` allocated on hot-path combinators.
     2. **Latency Gate**: Fails if mean latency degrades by more than 5% relative to baseline.
   - Uploads `./benchmarks/pr-results` artifact (retained 30 days).
 
-### 6. Automated Benchmarking (`benchmark.yml`)
-* **File**: `.github/workflows/benchmark.yml`
-* **Trigger**: `push` and `pull_request` to `main`.
-* **Execution**: Runs BenchmarkDotNet suite and uploads `benchmark-results` artifacts from `BenchmarkDotNet.Artifacts/results/`.
+### 6. Nightly Deep Validation (`nightly.yml`)
+* **File**: `.github/workflows/nightly.yml`
+* **Trigger**: Daily schedule (`0 2 * * *` UTC) and `workflow_dispatch`.
+* **Execution**: Runs `./scripts/verify-compliance.ps1 -SkipTests`, executes `dotnet test EricksonLopez.Pagination.slnx --configuration Release`, checks `./scripts/verify-benchmark-gate.ps1`, and invokes `mutation-testing.yml` (`Advanced` mutation level by default).
 
 ### 7. Mutation Testing Suite (`mutation-testing.yml`)
 * **File**: `.github/workflows/mutation-testing.yml`
-* **Trigger**: `push` to `main`, weekly schedule (`0 4 * * 0`), and `workflow_dispatch` (profiles: `Standard`, `Basic`, `Advanced`).
+* **Trigger**: `workflow_call`, weekly schedule (`0 4 * * 1` Monday UTC), and `workflow_dispatch` (profiles: `Standard`, `Basic`, `Advanced`).
 * **Environment**: `ubuntu-latest`, timeout 240 minutes.
 * **Concurrency**: `mutation-testing-${{ github.ref }}` (auto-cancels redundant queued runs).
 * **Execution**:
@@ -160,11 +160,11 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 * **Execution Steps**:
   1. Resolves semantic version from workflow input, git tag, or `Directory.Build.props`.
   2. **Deferred Mutation Gate**: Runs `scripts/verify-mutation-gate.js` to verify that the latest valid run on `main` achieved a Stryker mutation score ≥ 95.0%. Aborts release immediately if the gate is not met.
-  3. Decodes `SNK_KEY` into `DummyDevelopmentKey.snk` for assembly signing.
+  3. Decodes `SNK_KEY` into `EricksonLopez.snk` for assembly signing.
   4. Builds the full solution in `Release` mode and executes the complete test suite.
   5. Packs all **17 library packages** into `./nupkgs` with deterministic symbol packages (`.snupkg`).
-  6. Generates Sigstore Provenance Attestation via `actions/attest-build-provenance@v2`.
-  7. Authenticates securely with NuGet.org using keyless OpenID Connect (OIDC) via `NuGet/login@v1`.
+  6. Generates Sigstore Provenance Attestation via SHA-pinned `actions/attest-build-provenance` (`v2.4.0`).
+  7. Authenticates securely with NuGet.org using keyless OpenID Connect (OIDC) via SHA-pinned `NuGet/login` (`v1.2.0`).
   8. Pushes packages to NuGet.org with `--skip-duplicate`.
   9. Creates the official GitHub Release with release notes and attaches `.nupkg` assets.
 
@@ -188,7 +188,7 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
   - `develop`: Integration branch for active feature development.
 * **Semantic Versioning**:
   - Follows [SemVer 2.0.0](https://semver.org/).
-  - Managed centrally via `VersionPrefix` in `Directory.Build.props` and automated by `release-please-manifest.json`.
+  - Managed centrally via `VersionPrefix` in `Directory.Build.props` (currently `3.0.0`) and Release Please manifest `.release-please-manifest.json` (tracks latest released tag, requiring `Release-As: 3.0.0` or a `BREAKING CHANGE:` commit on `main` when promoting to `3.0.0`).
 * **Release Artifacts**:
   - Standard NuGet packages (`.nupkg`) and embedded symbol packages (`.snupkg`).
   - Signed cryptographically with official Strong Name Key.

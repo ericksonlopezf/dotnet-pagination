@@ -35,7 +35,12 @@ public static class MongoObjectIdPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the cursor paged list.
     /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="keySelector"/> is <see langword="null"/></exception>
+    /// <remarks>
+    /// Requires runtime reflection to decode cursor keys and is incompatible with trimming and Native AOT.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="collection"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1.</exception>
+    /// <exception cref="InvalidPaginationCursorException">A cursor in <paramref name="parameters"/> is malformed, tampered, expired, or cannot be parsed as an <see cref="ObjectId"/>.</exception>
     [RequiresUnreferencedCode("This method uses reflection to decode cursor keys which is not compatible with AOT.")]
     public static Task<ICursorPagedList<TDocument>> ToCursorPagedListAsync<TDocument>(
         this IMongoCollection<TDocument> collection,
@@ -50,10 +55,8 @@ public static class MongoObjectIdPaginationExtensions
         ICursorDecoderRegistry? decoderRegistry = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable all : Defensive guard clause
-        if (collection == null) throw new ArgumentNullException(nameof(collection));
-        if (keySelector == null) throw new ArgumentNullException(nameof(keySelector));
-        // Stryker restore all
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(keySelector);
 
         var find = collection.Find(filter ?? Builders<TDocument>.Filter.Empty);
         return find.ToCursorPagedListAsync(

@@ -9,36 +9,43 @@ public class PaginationUIOptions
     /// <summary>
     /// Gets or sets additional CSS classes for the navigation container element.
     /// </summary>
+    /// <value>A CSS class string. The default value is <c>""</c>.</value>
     public string ContainerClass { get; set; } = "";
 
     /// <summary>
     /// Gets or sets additional CSS classes for the pagination container element.
     /// </summary>
+    /// <value>A CSS class string. The default value is <c>""</c>.</value>
     public string PaginationClass { get; set; } = "";
 
     /// <summary>
     /// Gets or sets the CSS class for the unordered list element.
     /// </summary>
+    /// <value>A CSS class string. The default value is <c>""</c>.</value>
     public string ListClass { get; set; } = "";
 
     /// <summary>
     /// Gets or sets the CSS class for list item elements.
     /// </summary>
+    /// <value>A CSS class string. The default value is <c>""</c>.</value>
     public string ItemClass { get; set; } = "";
 
     /// <summary>
     /// Gets or sets the CSS class for navigation link and button elements.
     /// </summary>
+    /// <value>A CSS class string. The default value is <c>""</c>.</value>
     public string LinkClass { get; set; } = "";
 
     /// <summary>
     /// Gets or sets the CSS class applied to the active page item.
     /// </summary>
+    /// <value>A CSS class string. The default value is <c>""</c>.</value>
     public string ActiveClass { get; set; } = "";
 
     /// <summary>
     /// Gets or sets the CSS class applied to disabled page items.
     /// </summary>
+    /// <value>A CSS class string. The default value is <c>""</c>.</value>
     public string DisabledClass { get; set; } = "";
 
     /// <summary>

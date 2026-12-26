@@ -1,6 +1,6 @@
-# System Architecture
+﻿# System Architecture
 
-`EricksonLopez.Pagination` is an enterprise-grade, zero-allocation universal pagination standard for modern .NET applications (.NET 8, .NET 9, .NET 10). 
+`EricksonLopez.Pagination` is a zero-allocation pagination library for .NET 10 LTS applications (`net10.0`).
 It establishes a strict separation of concerns by defining clean, framework-agnostic pagination contracts (interfaces, structs, and primitives) independent of any specific data access technology, paired with specialized, high-performance integration extensions for relational ORMs, NoSQL databases, search engines, and modern transport protocols.
 
 ---
@@ -10,117 +10,23 @@ It establishes a strict separation of concerns by defining clean, framework-agno
 1. **Persistence-Agnostic Core**: Core contracts (`IPagedList<T>`, `ICursorPagedList<T>`, `PaginationParameters`, `CursorPaginationParameters`, `ICursorEncoder`) have zero database dependencies.
 2. **Zero-Coupling to HTTP in Domain**: Pagination semantics model dataset traversal independently of HTTP headers, query strings, or JSON response envelopes.
 3. **Explicit over Magic**: No implicit `COUNT(*)` queries, no silent fallback to sequential scans, and no hidden round trips without consumer opt-in.
-4. **Deterministic Keyset Seeking ($O(\log N)$)**: Keyset queries require a strictly unique tiebreaker column (enforced at compile-time via Roslyn analyzer `PAG002`–`PAG004`).
+4. **Deterministic Keyset Seeking ($O(\log N)$)**: Keyset queries require a strictly unique tiebreaker column and compile-time safety enforced via Roslyn analyzers (`PAG002`–`PAG008` and SourceGenerator `PAG001`).
 5. **Index-Seek Bounding Optimization (ADR-0019)**: Injects primary column seek bounds (`WHERE CreatedAt >= @p1 AND ...`) to guarantee relational query planners execute B-Tree Index Seeks rather than degraded index scans.
-6. **Cryptographic Tamper-Proof Cursors (ADR-0017)**: High-throughput HMAC-SHA256 authenticated wire formats (`S|` single-column, `M|` multi-column) with optional TTL and distributed nonce replay protection (ADR-0035).
-7. **Schema Drift Immunity (ADR-0007)**: FNV-1a 64-bit deterministic fingerprinting binds cursor tokens to keyset sort signatures, preventing corrupt page traversal during rolling deployments.
+6. **Cryptographic Tamper-Proof Cursors (ADR-0017)**: High-throughput HMAC-SHA256 authenticated binary v3 wire formats (`0x03`, `S|` single-column, `M|` multi-column) with optional TTL, tenant binding, and distributed nonce replay protection (ADR-0035).
+7. **Schema Drift Immunity (ADR-0007)**: FNV-1a 32-bit deterministic fingerprinting binds cursor tokens to keyset sort signatures (entity type, member names, property types, directions, and tenant scope), preventing corrupt page traversal during rolling deployments.
 8. **Native AOT First**: Zero runtime reflection on hot paths; compile-time code generation via Roslyn Source Generators for cursor decoding and filter expression providers.
 
 ---
 
-## Context Diagram (C4 Level 1)
+## System Topology & Package Dependencies (Mermaid 12)
 
-The reference implementation `/samples/DemoApp` showcases the library operating within a Clean Architecture / CQRS boundary:
-
-```mermaid
-C4Context
-    title System Context for EricksonLopez.Pagination Ecosystem
-
-    Person(user, "API Consumer", "Web SPAs, Mobile Apps, or Background ETL Workers consuming paginated endpoints.")
-    System(app, "ASP.NET Core Web API", "Hosts REST endpoints, gRPC services, or GraphQL Relay schemas with EricksonLopez.Pagination extensions.")
-    SystemDb(database, "Relational / NoSQL Storage", "PostgreSQL, SQL Server, SQLite, Oracle, MongoDB, Cosmos DB, or Elasticsearch.")
-    SystemDb(redis, "Redis Cluster", "Optional distributed cursor nonce store for replay protection.")
-
-    Rel(user, app, "Requests paginated resources (page/pageSize or after/first)", "HTTPS / gRPC")
-    Rel(app, database, "Executes optimized seek predicates or count-less lookahead queries", "TCP / Driver")
-    Rel(app, redis, "Validates and consumes single-use cursor nonces", "RESP")
-```
-
----
-
-## Component Architecture
+All 17 packages in the ecosystem adhere to a strict layered dependency structure:
 
 ```mermaid
-graph TD
-    subgraph "Application Layer (ASP.NET Core / Web)"
-        EP["Minimal API Endpoints / MVC Controllers"]
-        MB["Model Binders:<br/>PaginationParametersModelBinder<br/>CursorPaginationParametersModelBinder"]
-        F["Endpoint Filter:<br/>PaginationEndpointFilter"]
-        R["Response Models:<br/>PagedResponse<T><br/>CursorPagedResponse<T><br/>Relay Connection<T>"]
-    end
+flowchart TD
+    Abstractions["EricksonLopez.Pagination.Abstractions (Zero Dependencies)"]
+    Core["EricksonLopez.Pagination (Core Engine)"]
 
-    subgraph "Core Library (EricksonLopez.Pagination)"
-        PCO["PaginationCoreOptions"]
-        CPCO["PaginationCursorOptions"]
-        PL["PagedList<T> & CountedPagedList<T>"]
-        CPL["CursorPagedList<T> & CountedCursorPagedList<T>"]
-        HmacEnc["HmacCursorEncoder (HMAC-SHA256)"]
-        B64Enc["Base64CursorEncoder"]
-        Fnv["FNV-1a Fingerprint Engine"]
-        Cache["PaginationExpressionCache"]
-    end
-
-    subgraph "Abstractions Layer (Zero Dependencies)"
-        IPL["IPagedList<T> & ICountedPagedList<T>"]
-        ICPL["ICursorPagedList<T> & ICursorPagedList"]
-        Params["PaginationParameters & CursorPaginationParameters"]
-        SortFilter["SortParameters & FilterParameters"]
-        IEFilter["IFilterProvider<T> & IFilterOperatorProvider"]
-        SecProt["ICursorEncoder, ICursorDecoderRegistry, ICursorReplayStore"]
-    end
-
-    subgraph "Infrastructure & Data Access Adapters"
-        EF["EF Core:<br/>KeysetBuilder<T>, ToPagedListAsync"]
-        Dap["Dapper:<br/>DapperKeysetBuilder<T>, ToPagedListAsync"]
-        LtDb["LinqToDB:<br/>LinqToDBKeysetBuilder<T>"]
-        Mdb["MongoDB:<br/>FindFluent & IMongoQueryable Extensions"]
-        Cos["Cosmos DB:<br/>FeedIterator Continuation Translators"]
-        Es["Elasticsearch:<br/>search_after SearchDescriptor Mappers"]
-        Red["Redis:<br/>RedisCursorReplayStore"]
-    end
-
-    EP -->|Binds Struct Parameters| MB
-    EP -->|Validates Input Ranges| F
-    MB --> Params
-    F --> Params
-    
-    EP -->|Executes Query| EF
-    EP -->|Executes Query| Dap
-    EP -->|Executes Query| LtDb
-    EP -->|Executes Query| Mdb
-    EP -->|Executes Query| Cos
-    EP -->|Executes Query| Es
-    
-    EF -->|Produces| PL
-    EF -->|Produces| CPL
-    Dap -->|Produces| PL
-    Dap -->|Produces| CPL
-    LtDb -->|Produces| PL
-    LtDb -->|Produces| CPL
-    
-    PL -.-> IPL
-    CPL -.-> ICPL
-    
-    HmacEnc --> Fnv
-    HmacEnc -.-> SecProt
-    Red -.-> SecProt
-    
-    EP -->|Serializes Response| R
-    R -.-> PL
-    R -.-> CPL
-```
-
----
-
-## Package Dependency Graph
-
-The 17 packages in the ecosystem adhere to a strict layered dependency structure:
-
-```mermaid
-graph LR
-    Abstractions["EricksonLopez.Pagination.Abstractions<br/>(Zero Dependencies)"]
-    Core["EricksonLopez.Pagination<br/>(Core Engine)"]
-    
     AspNetCore["EricksonLopez.Pagination.AspNetCore"]
     EFCore["EricksonLopez.Pagination.EntityFrameworkCore"]
     Dapper["EricksonLopez.Pagination.Dapper"]
@@ -134,8 +40,8 @@ graph LR
     Blazor["EricksonLopez.Pagination.Blazor"]
     OpenApi["EricksonLopez.Pagination.OpenApi"]
     Result["EricksonLopez.Pagination.Result"]
-    SrcGen["EricksonLopez.Pagination.SourceGenerators<br/>(Roslyn Compile-Time)"]
-    Analyzers["EricksonLopez.Pagination.Analyzers<br/>(Roslyn Compile-Time)"]
+    SrcGen["EricksonLopez.Pagination.SourceGenerators (Roslyn netstandard2.0)"]
+    Analyzers["EricksonLopez.Pagination.Analyzers (Roslyn netstandard2.0)"]
 
     Core --> Abstractions
     AspNetCore --> Core
@@ -148,14 +54,68 @@ graph LR
     Elasticsearch --> Core
     Elasticsearch --> Abstractions
     Redis --> Abstractions
-    Relay --> Core
     Relay --> Abstractions
-    OpenApi --> Core
+    OpenApi --> Abstractions
     Result --> Abstractions
     Blazor --> Abstractions
     Grpc --> Abstractions
-    SrcGen -..->|"Emits AOT Initializers"| Core
-    Analyzers -..->|"Enforces Build Diagnostics"| Core
+    SrcGen -.->|"Emits AOT Initializers"| Core
+    Analyzers -.->|"Enforces PAG002..PAG008"| Core
+```
+
+---
+
+## Component Architecture & Layer Flow
+
+```mermaid
+flowchart LR
+    Entry["Entry: PaginationParameters / CursorPaginationParameters / ModelBinders"] --> Guard["Guard: PaginationEndpointFilter / SortParameters.ValidateColumnName"]
+    Guard --> Security["Security: HmacCursorEncoder / ICursorReplayStore"]
+    Security --> Builders["Builders: KeysetBuilder&lt;T&gt; / DapperKeysetBuilder&lt;T&gt; / FilterProviderGenerator"]
+    Builders --> Storage["Storage: EF Core / Dapper / LinqToDB / MongoDB / Cosmos / Elasticsearch"]
+    Storage --> Output["Output: PagedResponse&lt;T&gt; / CursorPagedResponse&lt;T&gt; / Connection&lt;TNode&gt; / Result&lt;T&gt;"]
+```
+
+---
+
+## Contract Structural Model
+
+```mermaid
+classDiagram
+    class IPagedList~T~ {
+        +int Page
+        +int PageSize
+        +long? TotalCount
+        +long? TotalPages
+        +bool HasPreviousPage
+        +bool HasNextPage
+    }
+    class ICursorPagedList~T~ {
+        +string? StartCursor
+        +string? EndCursor
+        +bool HasPreviousPage
+        +bool HasNextPage
+    }
+    class ICursorEncoder {
+        +Encode(string?) string?
+        +Decode(string?) string?
+        +DecodeAsync(string?, CancellationToken) ValueTask
+    }
+    class ICursorReplayStore {
+        +TryAcquireNonce(string, TimeSpan) bool
+        +TryAcquireNonceAsync(string, TimeSpan, CancellationToken) Task
+    }
+    class HmacCursorEncoder {
+        +IsDevelopmentDefault bool
+        +Dispose() void
+    }
+    class RedisCursorReplayStore
+    class InMemoryCursorReplayStore
+
+    ICursorEncoder <|.. HmacCursorEncoder
+    ICursorReplayStore <|.. RedisCursorReplayStore
+    ICursorReplayStore <|.. InMemoryCursorReplayStore
+    HmacCursorEncoder --> ICursorReplayStore
 ```
 
 ---
@@ -184,31 +144,24 @@ LIMIT 21;
 
 ```mermaid
 stateDiagram-v2
-    [*] --> OpaqueString: Client supplies cursor token in query parameter (?after=...)
-    OpaqueString --> Base64UrlDecode: Span-based decode (Zero allocation in .NET 8+)
-    
-    Base64UrlDecode --> FormatCheck: Header validation ('S|' or 'M|')
-    FormatCheck --> InvalidException: Invalid token format
-    
-    FormatCheck --> VerifyHmac: Compute HMAC-SHA256 with server key
-    VerifyHmac --> InvalidException: Constant-time signature mismatch (Tampering detected)
-    
-    VerifyHmac --> ValidateFingerprint: Compare 64-bit FNV-1a query hash
-    ValidateFingerprint --> InvalidException: Schema drift / Sort order changed
-    
-    ValidateFingerprint --> CheckTTL: Verify timestamp against TimeSpan.FromMinutes(N)
-    CheckTTL --> ExpiredException: Cursor exceeded TTL (HTTP 410 Gone)
-    
-    CheckTTL --> CheckReplay: Query ICursorReplayStore (Redis / In-Memory)
-    CheckReplay --> ReplayedException: Nonce already consumed (Replay attack detected)
-    
-    CheckReplay --> ExtractValues: Parse typed key values (Id, CreatedAt, etc.)
-    ExtractValues --> KeysetSeek: KeysetBuilder generates SQL Index Seek
-    
-    InvalidException --> [*]: Throw InvalidPaginationCursorException (HTTP 400)
-    ExpiredException --> [*]: Throw ExpiredPaginationCursorException (HTTP 410)
-    ReplayedException --> [*]: Throw ReplayedPaginationCursorException (HTTP 409)
-    KeysetSeek --> [*]: Return CursorPagedList<T> to consumer
+    [*] --> OpaqueString: "Client supplies cursor token (?after=...)"
+    OpaqueString --> Base64UrlDecode: "Span-based decode (Length <= 8192)"
+    Base64UrlDecode --> FormatCheck: "Header validation (v3 binary / S| / M|)"
+    FormatCheck --> InvalidException: "Invalid token format"
+    FormatCheck --> VerifyHmac: "Compute HMAC-SHA256 with FixedTimeEquals"
+    VerifyHmac --> InvalidException: "Signature or tenant mismatch"
+    VerifyHmac --> ValidateFingerprint: "Compare 32-bit FNV-1a query hash"
+    ValidateFingerprint --> InvalidException: "Schema drift / sort order changed"
+    ValidateFingerprint --> CheckTTL: "Verify timestamp against TTL + ClockSkew"
+    CheckTTL --> ExpiredException: "Cursor exceeded TTL"
+    CheckTTL --> CheckReplay: "Query ICursorReplayStore (Redis / In-Memory)"
+    CheckReplay --> ReplayedException: "Nonce already consumed"
+    CheckReplay --> ExtractValues: "Parse typed key values"
+    ExtractValues --> KeysetSeek: "KeysetBuilder executes O(log N) seek"
+    InvalidException --> [*]: "InvalidPaginationCursorException (HTTP 400)"
+    ExpiredException --> [*]: "ExpiredPaginationCursorException (HTTP 410)"
+    ReplayedException --> [*]: "ReplayedPaginationCursorException (HTTP 409)"
+    KeysetSeek --> [*]: "Return ICursorPagedList<T>"
 ```
 
 ---
@@ -220,20 +173,19 @@ stateDiagram-v2
 ```mermaid
 sequenceDiagram
     participant Client
-    participant API as ASP.NET Core Minimal API
-    participant Filter as PaginationEndpointFilter
-    participant EF as EF Core Provider
-    participant DB as PostgreSQL / SQL Server
+    participant API as "ASP.NET Core Minimal API"
+    participant Filter as "PaginationEndpointFilter"
+    participant EF as "EF Core QueryableExtensions"
+    participant DB as "Relational Database"
 
-    Client->>API: GET /products?page=3&pageSize=20
-    API->>Filter: Validates page >= 1 and pageSize <= MaxPageSize (1000)
-    Filter->>API: Valid parameters accepted
-    API->>EF: query.OrderBy(x => x.Id).ToPagedListWithoutCountAsync(params)
-    EF->>DB: SELECT * FROM products ORDER BY Id OFFSET 40 LIMIT 21
-    DB-->>EF: 21 rows returned
-    Note over EF: Slice 20 items for page. HasNextPage = true (21st item exists).
-    EF-->>API: PagedList<Product> (TotalCount = null)
-    API-->>Client: 200 OK PagedResponse<Product>
+    Client->>API: "GET /products?page=3&pageSize=20"
+    API->>Filter: "Validates page >= 1 and pageSize <= MaxPageSize"
+    Filter->>API: "Valid parameters accepted"
+    API->>EF: "ToPagedListWithoutCountAsync(pagination, ct)"
+    EF->>DB: "SELECT * FROM products ORDER BY Id OFFSET 40 LIMIT 21"
+    DB-->>EF: "21 rows returned"
+    EF-->>API: "PagedList<Product> (HasNextPage = true, TotalCount = null)"
+    API-->>Client: "200 OK PagedResponse<Product>"
 ```
 
 ### 2. High-Performance Keyset Traversal
@@ -241,23 +193,43 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Client
-    participant API as ASP.NET Core Minimal API
-    participant Codec as HmacCursorEncoder
-    participant Store as ICursorReplayStore (Redis)
-    participant Keyset as KeysetBuilder<Product>
-    participant DB as Database Engine
+    participant API as "ASP.NET Core Minimal API"
+    participant Codec as "HmacCursorEncoder"
+    participant Store as "ICursorReplayStore"
+    participant Keyset as "KeysetBuilder<Product>"
+    participant DB as "Database Engine"
 
-    Client->>API: GET /products?first=20&after=ey...
-    API->>Codec: Decode(afterToken)
-    Codec->>Codec: Verify HMAC-SHA256 & FNV-1a fingerprint
-    Codec->>Store: TryAcquireNonceAsync(nonce, ttl)
-    Store-->>Codec: Nonce valid (not seen before)
-    Codec-->>API: RawCursorValue (CreatedAt=2026-08-25, Id=1042)
-    API->>Keyset: query.Keyset(params).Descending(x=>x.CreatedAt).Ascending(x=>x.Id).ToCursorPagedListAsync()
-    Keyset->>DB: SELECT ... WHERE CreatedAt <= @c1 AND (...) ORDER BY CreatedAt DESC, Id ASC LIMIT 21
-    DB-->>Keyset: 21 rows (Index Seek)
-    Keyset->>Codec: Encode(lastRow.CreatedAt, lastRow.Id)
-    Codec-->>Keyset: newEndCursor = ey...
-    Keyset-->>API: CursorPagedList<Product>
-    API-->>Client: 200 OK CursorPagedResponse<Product> (RelayPageInfo)
+    Client->>API: "GET /products?first=20&after=token"
+    API->>Codec: "DecodeAsync(afterToken, ct)"
+    Codec->>Codec: "Verify HMAC-SHA256 & FNV-1a fingerprint"
+    Codec->>Store: "TryAcquireNonceAsync(nonce, ttl, ct)"
+    Store-->>Codec: "Nonce valid (not seen before)"
+    Codec-->>API: "Raw boundary key values"
+    API->>Keyset: "Keyset(params).Descending(CreatedAt).Ascending(Id).ToCursorPagedListAsync()"
+    Keyset->>DB: "SELECT ... WHERE CreatedAt <= @c1 AND (...) ORDER BY CreatedAt DESC, Id ASC LIMIT 21"
+    DB-->>Keyset: "21 rows (Index Seek)"
+    Keyset->>Codec: "Encode(lastRow boundary)"
+    Codec-->>Keyset: "newEndCursor"
+    Keyset-->>API: "CursorPagedList<Product>"
+    API-->>Client: "200 OK CursorPagedResponse<Product>"
+```
+
+---
+
+## Error & Decision Tree
+
+```mermaid
+flowchart TD
+    Req["Incoming Request / Cursor"] --> CheckMode{"Forward vs Backward Exclusive?"}
+    CheckMode -->|No| ArgEx["ArgumentException"]
+    CheckMode -->|Yes| HasToken{"Cursor Token Present?"}
+    HasToken -->|No| ExecQuery["Execute Keyset or Offset Query"]
+    HasToken -->|Yes| VerifyMac["HmacCursorEncoder.DecodeAsync"]
+    VerifyMac -->|"Invalid/Tampered/Drift"| InvEx["InvalidPaginationCursorException"]
+    VerifyMac -->|Expired| ExpEx["ExpiredPaginationCursorException"]
+    VerifyMac -->|Replayed Nonce| RepEx["ReplayedPaginationCursorException"]
+    VerifyMac -->|Valid| ExecQuery
+    ExecQuery --> Boundary{"Consumer Uses Result Pattern?"}
+    Boundary -->|Yes| ResultErr["PaginationResultExtensions.ExecuteResultAsync -> Result&lt;T&gt;"]
+    Boundary -->|No| ProblemDetails["PaginationExceptionHandler -> RFC 9457 ProblemDetails"]
 ```

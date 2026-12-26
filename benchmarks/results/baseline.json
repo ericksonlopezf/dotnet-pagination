@@ -1,43 +1,43 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/BenchmarkDotNet/master/docs/guide/reports.md",
   "SchemaVersion": "1.0",
-  "GeneratedAt": "2026-09-08T00:00:00Z",
-  "Description": "Canonical zero-allocation and latency performance baseline for dotnet-pagination",
+  "GeneratedAt": "2026-12-08T15:15:46Z",
+  "Description": "Measured v3.0.0 PostgreSQL 16 (1M rows, PageSize=100, PageNumber=100) and microbenchmark baseline for dotnet-pagination",
   "ZeroAllocPattern": "^(Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|Span|Stackalloc|TryFormat|.*_TState.*)",
   "Benchmarks": {
     "RawSqlOffset": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 2067766.67,
+      "AllocatedBytes": 106200,
       "ZeroAlloc": false
     },
     "Sieve": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 1770700.0,
+      "AllocatedBytes": 113432,
       "ZeroAlloc": false
     },
     "Ardalis": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 1667366.67,
+      "AllocatedBytes": 106344,
       "ZeroAlloc": false
     },
     "EricksonLopez": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 1654300.0,
+      "AllocatedBytes": 146145,
       "ZeroAlloc": false
     },
     "RawSqlKeyset": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 4046600.0,
+      "AllocatedBytes": 104366,
       "ZeroAlloc": false
     },
     "MrKeyset": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 951400.0,
+      "AllocatedBytes": 124948,
       "ZeroAlloc": false
     },
     "XPagedList": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 17579766.67,
+      "AllocatedBytes": 115592,
       "ZeroAlloc": false
     }
   }

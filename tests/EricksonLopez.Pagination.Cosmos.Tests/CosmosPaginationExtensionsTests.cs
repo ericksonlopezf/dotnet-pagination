@@ -12,6 +12,7 @@ using Xunit;
 
 namespace EricksonLopez.Pagination.Cosmos.Tests;
 
+[Collection("CosmosDefaultEncoder")]
 public class CosmosPaginationExtensionsTests
 {
     [Fact]
@@ -140,7 +141,7 @@ public class CosmosPaginationExtensionsTests
         var expectedItems = new[] { "item1", "item2" };
         result.Should().BeEquivalentTo(expectedItems);
         result.HasNextPage.Should().BeTrue();
-        result.HasPreviousPage.Should().BeFalse();
+        result.HasPreviousPage.Should().BeTrue();
         result.EndCursor.Should().Be(expectedNextEncodedToken);
     }
 
@@ -238,5 +239,162 @@ public class CosmosPaginationExtensionsTests
         await container.ToCursorPagedListAsync<string>(query, parameters);
 
         // Assert is handled by NSubstitute Arg.Is matching the requestOptions.MaxItemCount
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_WithCustomEncoder_UsesCustomEncoderForDecodeAndEncode()
+    {
+        var container = Substitute.For<Container>();
+        var query = new QueryDefinition("SELECT * FROM c");
+        var mockEncoder = Substitute.For<ICursorEncoder>();
+        mockEncoder.DecodeAsync("CUSTOM_AFTER", Arg.Any<CancellationToken>()).Returns(new ValueTask<string?>("raw_token_1"));
+        mockEncoder.Encode("raw_token_2").Returns("CUSTOM_END");
+
+        var feedIterator = Substitute.For<FeedIterator<string>>();
+        var response = Substitute.For<FeedResponse<string>>();
+        response.GetEnumerator().Returns(new List<string> { "item1" }.GetEnumerator());
+        response.ContinuationToken.Returns("raw_token_2");
+        feedIterator.HasMoreResults.Returns(true);
+        feedIterator.ReadNextAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(response));
+
+        container.GetItemQueryIterator<string>(
+            queryDefinition: Arg.Any<QueryDefinition>(),
+            continuationToken: "raw_token_1",
+            requestOptions: Arg.Any<QueryRequestOptions>())
+            .Returns(feedIterator);
+
+        var parameters = new CursorPaginationParameters { After = "CUSTOM_AFTER", First = 10 };
+        var result = await container.ToCursorPagedListAsync<string>(query, parameters, cursorEncoder: mockEncoder);
+
+        result.EndCursor.Should().Be("CUSTOM_END");
+        await mockEncoder.Received(1).DecodeAsync("CUSTOM_AFTER", Arg.Any<CancellationToken>());
+        mockEncoder.Received(1).Encode("raw_token_2");
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_WithServiceProvider_ResolvesEncoderFromDI()
+    {
+        var container = Substitute.For<Container>();
+        var query = new QueryDefinition("SELECT * FROM c");
+        var mockEncoder = Substitute.For<ICursorEncoder>();
+        mockEncoder.DecodeAsync("DI_AFTER", Arg.Any<CancellationToken>()).Returns(new ValueTask<string?>("raw_token_di"));
+        mockEncoder.Encode(Arg.Any<string>()).Returns("DI_END");
+
+        var sp = Substitute.For<IServiceProvider>();
+        sp.GetService(typeof(ICursorEncoder)).Returns(mockEncoder);
+
+        var feedIterator = Substitute.For<FeedIterator<string>>();
+        var response = Substitute.For<FeedResponse<string>>();
+        response.GetEnumerator().Returns(new List<string> { "item1" }.GetEnumerator());
+        response.ContinuationToken.Returns((string?)null);
+        feedIterator.HasMoreResults.Returns(true);
+        feedIterator.ReadNextAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(response));
+
+        container.GetItemQueryIterator<string>(
+            queryDefinition: Arg.Any<QueryDefinition>(),
+            continuationToken: "raw_token_di",
+            requestOptions: Arg.Any<QueryRequestOptions>())
+            .Returns(feedIterator);
+
+        var parameters = new CursorPaginationParameters { After = "DI_AFTER" };
+        var result = await container.ToCursorPagedListAsync<string>(query, parameters, sp);
+
+        await mockEncoder.Received(1).DecodeAsync("DI_AFTER", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_WithPositionalMaxPageSizeAndEncoder_AppliesBoth()
+    {
+        var container = Substitute.For<Container>();
+        var query = new QueryDefinition("SELECT * FROM c");
+        var mockEncoder = Substitute.For<ICursorEncoder>();
+        var feedIterator = Substitute.For<FeedIterator<string>>();
+        var response = Substitute.For<FeedResponse<string>>();
+        response.GetEnumerator().Returns(new List<string>().GetEnumerator());
+        feedIterator.HasMoreResults.Returns(true);
+        feedIterator.ReadNextAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(response));
+
+        container.GetItemQueryIterator<string>(
+            queryDefinition: Arg.Any<QueryDefinition>(),
+            continuationToken: Arg.Any<string>(),
+            requestOptions: Arg.Is<QueryRequestOptions>(r => r.MaxItemCount == 25))
+            .Returns(feedIterator);
+
+        var parameters = new CursorPaginationParameters { First = 100 };
+        await container.ToCursorPagedListAsync<string>(query, parameters, maxPageSize: 25, cursorEncoder: mockEncoder);
+
+        container.Received(1).GetItemQueryIterator<string>(
+            queryDefinition: Arg.Any<QueryDefinition>(),
+            continuationToken: Arg.Any<string>(),
+            requestOptions: Arg.Is<QueryRequestOptions>(r => r.MaxItemCount == 25));
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_WhenDefaultEncoderChanged_UsesNewDefault()
+    {
+        var originalDefault = CosmosPaginationExtensions.DefaultEncoder;
+        try
+        {
+            var mockDefault = Substitute.For<ICursorEncoder>();
+            mockDefault.DecodeAsync("GLOBAL_AFTER", Arg.Any<CancellationToken>()).Returns(new ValueTask<string?>("token_global"));
+            CosmosPaginationExtensions.DefaultEncoder = mockDefault;
+
+            var container = Substitute.For<Container>();
+            var query = new QueryDefinition("SELECT * FROM c");
+            var feedIterator = Substitute.For<FeedIterator<string>>();
+            var response = Substitute.For<FeedResponse<string>>();
+            response.GetEnumerator().Returns(new List<string>().GetEnumerator());
+            feedIterator.HasMoreResults.Returns(true);
+            feedIterator.ReadNextAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(response));
+
+            container.GetItemQueryIterator<string>(
+                queryDefinition: Arg.Any<QueryDefinition>(),
+                continuationToken: "token_global",
+                requestOptions: Arg.Any<QueryRequestOptions>())
+                .Returns(feedIterator);
+
+            var parameters = new CursorPaginationParameters { After = "GLOBAL_AFTER" };
+            await container.ToCursorPagedListAsync<string>(query, parameters);
+
+            await mockDefault.Received(1).DecodeAsync("GLOBAL_AFTER", Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            CosmosPaginationExtensions.DefaultEncoder = originalDefault;
+        }
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_WhenDefaultEncoderNullAndServiceProviderNull_FallsBackToDevelopmentDefault()
+    {
+        var originalDefault = CosmosPaginationExtensions.DefaultEncoder;
+        try
+        {
+            CosmosPaginationExtensions.DefaultEncoder = null!;
+
+            var container = Substitute.For<Container>();
+            var query = new QueryDefinition("SELECT * FROM c");
+            var feedIterator = Substitute.For<FeedIterator<string>>();
+            feedIterator.HasMoreResults.Returns(false);
+
+            container.GetItemQueryIterator<string>(
+                queryDefinition: Arg.Any<QueryDefinition>(),
+                continuationToken: Arg.Any<string>(),
+                requestOptions: Arg.Any<QueryRequestOptions>())
+                .Returns(feedIterator);
+
+            var parameters = new CursorPaginationParameters { First = 5 };
+            var result = await container.ToCursorPagedListAsync<string>(
+                query,
+                parameters,
+                serviceProvider: null!);
+
+            result.Should().BeEmpty();
+            result.HasNextPage.Should().BeFalse();
+        }
+        finally
+        {
+            CosmosPaginationExtensions.DefaultEncoder = originalDefault;
+        }
     }
 }

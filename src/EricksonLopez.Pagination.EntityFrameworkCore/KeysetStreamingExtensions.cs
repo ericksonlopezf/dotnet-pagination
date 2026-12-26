@@ -28,8 +28,11 @@ public static class KeysetStreamingExtensions
     /// <param name="cursorEncoder">An optional cursor encoder.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An <see cref="IAsyncEnumerable{T}"/> yielding entities sequentially.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="keySelector"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="batchSize"/> is less than or equal to zero</exception>
+    /// <remarks>
+    /// Requires runtime reflection to decode cursor keys and is incompatible with trimming and Native AOT. For AOT scenarios, execute keyset pagination using explicit queries.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="batchSize"/> is less than or equal to zero.</exception>
     [RequiresUnreferencedCode("This method uses reflection to decode cursor keys which is not compatible with AOT.")]
     public static IAsyncEnumerable<T> AsKeysetStreamAsync<T, TKey>(
         this IQueryable<T> source,
@@ -39,51 +42,16 @@ public static class KeysetStreamingExtensions
         ICursorEncoder? cursorEncoder = null,
         CancellationToken cancellationToken = default)
     {
-        if (source == null) throw new ArgumentNullException(nameof(source));
-        if (keySelector == null) throw new ArgumentNullException(nameof(keySelector));
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(keySelector);
         if (batchSize <= 0) throw new ArgumentOutOfRangeException(nameof(batchSize), "Batch size must be greater than zero.");
 
-        return StreamCoreAsync(source, keySelector, direction, batchSize, cursorEncoder, cancellationToken);
-    }
+        var builder = source.Keyset(new CursorPaginationParameters(), batchSize, cursorEncoder);
+        var configuredBuilder = direction == SortDirection.Ascending
+            ? builder.Ascending(keySelector)
+            : builder.Descending(keySelector);
 
-    private static async IAsyncEnumerable<T> StreamCoreAsync<T, TKey>(
-        IQueryable<T> source,
-        Expression<Func<T, TKey>> keySelector,
-        SortDirection direction,
-        int batchSize,
-        ICursorEncoder? cursorEncoder,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        string? currentCursor = null;
-
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var parameters = new CursorPaginationParameters
-            {
-                First = batchSize,
-                After = currentCursor
-            };
-
-            var builder = source.Keyset(parameters, batchSize, cursorEncoder);
-            var configuredBuilder = direction == SortDirection.Ascending
-                ? builder.Ascending(keySelector)
-                : builder.Descending(keySelector);
-
-            var page = await configuredBuilder.ToCursorPagedListAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-
-            foreach (var item in page)
-            {
-                yield return item;
-            }
-
-            // Stryker disable once all : Stream termination on last page or empty cursor
-            if (!page.HasNextPage || string.IsNullOrEmpty(page.EndCursor))
-            {
-                yield break;
-            }
-
-            currentCursor = page.EndCursor;
-        }
+        return configuredBuilder.StreamBatchesAsync(batchSize, cancellationToken);
     }
 }
 

@@ -33,12 +33,10 @@ public sealed class CountedPagedList<T> : PagedList<T>, ICountedPagedList<T>
     /// <typeparam name="TResult">The type of elements in the resulting list.</typeparam>
     /// <param name="selector">A transform function to apply to each element.</param>
     /// <returns>A new <see cref="CountedPagedList{TResult}"/> containing the transformed elements and preserved count metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/></exception>
-#pragma warning disable CA1061 // Do not hide base class methods — intentional: returns stronger type CountedPagedList<TResult>.
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
     public new CountedPagedList<TResult> Map<TResult>(Func<T, TResult> selector)
-#pragma warning restore CA1061
     {
-        if (selector is null) throw new ArgumentNullException(nameof(selector));
+        ArgumentNullException.ThrowIfNull(selector);
 
         var mapped = new TResult[Count];
         for (int i = 0; i < Count; i++)

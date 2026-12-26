@@ -13,10 +13,6 @@ using Testcontainers.PostgreSql;
 
 namespace EricksonLopez.Pagination.Benchmarks;
 
-/// <summary>
-/// Benchmark testing Keyset vs Offset scaling up to 10 Million row indices on PostgreSQL
-/// to verify flat O(log N) latency across extreme pagination depths.
-/// </summary>
 [MemoryDiagnoser]
 public class EFCoreTenMillionKeysetBenchmark
 {
@@ -54,24 +50,27 @@ public class EFCoreTenMillionKeysetBenchmark
         _dbContext = new BenchmarkDbContext(options);
         _dbContext.Database.EnsureCreated();
 
-        _dbContext.Database.ExecuteSqlRaw("CREATE INDEX IX_Users_Id ON \"Users\" (\"Id\");");
+        // Seed genuine 10,000,000-row dataset inside PostgreSQL via server-side generate_series (BENCH-001 remediation)
+        _dbContext.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
+        _dbContext.Database.ExecuteSqlRaw(@"
+            INSERT INTO ""Users"" (""Id"", ""Name"", ""Age"")
+            SELECT gs, 'User ' || gs::text, (gs % 100)::integer
+            FROM generate_series(1, 10000000) AS gs;");
 
-        // Seed representative dataset
-        const int seedBatch = 50_000;
-        var users = new List<TestEntity>(seedBatch);
-        for (int i = 1; i <= seedBatch; i++)
-        {
-            users.Add(new TestEntity { Id = i, Name = $"User {i}", Age = i % 100 });
-        }
-        _dbContext.Users.AddRange(users);
-        _dbContext.SaveChanges();
+        _dbContext.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_Users_Id ON \"Users\" (\"Id\");");
+        _dbContext.Database.ExecuteSqlRaw("ANALYZE \"Users\";");
 
         var encoder = HmacCursorEncoder.DevelopmentDefault;
+        var fp = _dbContext.Users
+            .AsNoTracking()
+            .Keyset(new CursorPaginationParameters { First = PageSize })
+            .Ascending(u => u.Id)
+            .GetKeysetSchemaFingerprint();
 
         _page1Params = new CursorPaginationParameters { First = PageSize };
-        _depth100KParams = new CursorPaginationParameters { First = PageSize, After = encoder.Encode(Depth100K.ToString()) };
-        _depth1MParams = new CursorPaginationParameters { First = PageSize, After = encoder.Encode(Depth1M.ToString()) };
-        _depth10MParams = new CursorPaginationParameters { First = PageSize, After = encoder.Encode(Depth10M.ToString()) };
+        _depth100KParams = new CursorPaginationParameters { First = PageSize, After = encoder.Encode($"M|v2|{fp}|{Depth100K}") };
+        _depth1MParams = new CursorPaginationParameters { First = PageSize, After = encoder.Encode($"M|v2|{fp}|{Depth1M}") };
+        _depth10MParams = new CursorPaginationParameters { First = PageSize, After = encoder.Encode($"M|v2|{fp}|{Depth10M - PageSize}") };
 
         _offset100KParams = new PaginationParameters { Page = Depth100K / PageSize, PageSize = PageSize };
         _offset1MParams = new PaginationParameters { Page = Depth1M / PageSize, PageSize = PageSize };

@@ -38,7 +38,6 @@ public sealed class SortParametersModelBinder : IModelBinder
                 return Task.CompletedTask;
             }
 
-#if NET7_0_OR_GREATER
             if (SortParameters.TryParse(value, null, out var sort))
             {
                 bindingContext.Result = ModelBindingResult.Success(sort);
@@ -48,9 +47,6 @@ public sealed class SortParametersModelBinder : IModelBinder
                 bindingContext.ModelState.AddModelError(bindingContext.ModelName, $"The value '{value}' is not a valid sort expression.");
                 bindingContext.Result = ModelBindingResult.Failed();
             }
-#else
-            bindingContext.Result = ModelBindingResult.Success(SortParameters.From(value));
-#endif
         }
         return Task.CompletedTask;
     }

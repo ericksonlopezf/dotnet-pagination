@@ -69,7 +69,7 @@ public class CompositeQueryableExtensionsTests
 
         // Act - Second Page (after Group 1, Id 21)
         var page2 = await query
-            .Keyset(parameters)
+            .Keyset(parameters, acceptLegacyCursors: true)
             .Ascending(e => e.Name)
             .Ascending(e => e.Id)
             .ToCursorPagedListAsync();

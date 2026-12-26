@@ -26,8 +26,8 @@ public static class GridReaderPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the paged list.
     /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="multi"/> is <see langword="null"/></exception>
-    /// <exception cref="InvalidOperationException">The first result set does not return a valid count when <paramref name="countTotal"/> is <see langword="true"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="multi"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The first result set does not return a valid count when <paramref name="countTotal"/> is <see langword="true"/>.</exception>
     public static async Task<IPagedList<T>> ReadPagedListAsync<T>(
         this SqlMapper.GridReader multi,
         PaginationParameters parameters,
@@ -35,7 +35,7 @@ public static class GridReaderPaginationExtensions
         int? maxPageSize = 1000,
         IPagedListFactory? factory = null)
     {
-        if (multi == null) throw new ArgumentNullException(nameof(multi));
+        ArgumentNullException.ThrowIfNull(multi);
 
         factory ??= DefaultPagedListFactory.Instance;
         var effectivePageSize = maxPageSize.HasValue ? Math.Min(parameters.PageSize, maxPageSize.Value) : parameters.PageSize;
@@ -45,31 +45,24 @@ public static class GridReaderPaginationExtensions
             long totalCount = 0;
             try
             {
-                // Stryker disable once boolean
                 totalCount = await multi.ReadSingleAsync<long>().ConfigureAwait(false);
             }
-            // Stryker disable once all : Exception rewrapping guard
             catch (Exception ex) when (ex is InvalidCastException || ex is FormatException || ex is InvalidOperationException || ex is System.Data.DataException)
             {
                 throw new InvalidOperationException("The SQL query must return the COUNT(*) as the first result set when countTotal is true.", ex);
             }
 
-            // Stryker disable all : Total count 0 fast path
             if (totalCount == 0)
             {
                 return factory.CreatePagedList<T>([], 0, parameters.Page, effectivePageSize, false);
             }
-            // Stryker restore all
 
-            // Stryker disable once boolean
             var items = await multi.ReadAsync<T>().ConfigureAwait(false);
-            // The as-cast avoids a redundant ToList() allocation.
-            // Stryker disable once all
-            return factory.CreatePagedList(items as IReadOnlyList<T> ?? items.AsList(), totalCount, parameters.Page, effectivePageSize, null);
+            // AsList() returns the underlying List<T> without a second allocation.
+            return factory.CreatePagedList(items.AsList(), totalCount, parameters.Page, effectivePageSize, null);
         }
         else
         {
-            // Stryker disable once boolean
             var items = await multi.ReadAsync<T>().ConfigureAwait(false);
             var itemList = items.AsList();
             var hasNextPage = itemList.Count > effectivePageSize;

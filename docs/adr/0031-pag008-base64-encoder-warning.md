@@ -18,8 +18,8 @@ We introduce Roslyn Analyzer `PAG008`:
 - **Category**: `Security`
 - **Severity**: `Warning`
 - **Message**: `Explicit use of Base64CursorEncoder is insecure and vulnerable to cursor tampering. Use HmacCursorEncoder with a secret key instead.`
-- **Target**: Flags `ObjectCreationOperation` and `TypeOfOperation` / type symbol references targeting `EricksonLopez.Pagination.Base64CursorEncoder`.
+- **Target**: Flags `ObjectCreationOperation`, `TypeOfOperation`, and property/member references targeting `EricksonLopez.Pagination.Base64CursorEncoder` or `HmacCursorEncoder.DevelopmentDefault`.
 
 ## Consequences
-- Developers explicitly writing `new Base64CursorEncoder()` or `services.AddSingleton<ICursorEncoder, Base64CursorEncoder>()` will receive compile-time warning `PAG008`.
+- Developers explicitly writing `new Base64CursorEncoder()`, `services.AddSingleton<ICursorEncoder, Base64CursorEncoder>()`, or referencing `HmacCursorEncoder.DevelopmentDefault` will receive compile-time warning `PAG008`.
 - If a developer genuinely requires un-signed Base64 cursors (e.g. for internal test harnesses or migration bridges), they can explicitly suppress `PAG008` via `#pragma warning disable PAG008` or `.editorconfig`.

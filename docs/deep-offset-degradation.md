@@ -1,4 +1,4 @@
-# ⚡ Deep Offset Degradation & Keyset Pagination Guide
+﻿# ⚡ Deep Offset Degradation & Keyset Pagination Guide
 
 ## 1. The Physics of `OFFSET`: Why Deep Pages Degrade
 
@@ -107,13 +107,13 @@ xychart-beta
 flowchart TD
     Start["Do you need random page jumps (e.g. 'Go to page 47')?"]
     Start -->|Yes| DatasetCheck["Is table size < 50,000 rows?"]
-    Start -->|No| KeysetRec["✅ Use Keyset (Cursor) Pagination<br><code>query.Keyset().ToCursorPagedListAsync()</code>"]
+    Start -->|No| KeysetRec["Use Keyset (Cursor) Pagination: query.Keyset().ToCursorPagedListAsync()"]
 
-    DatasetCheck -->|Yes| OffsetCount["Use Offset with Count<br><code>query.ToPagedListAsync(params)</code>"]
+    DatasetCheck -->|Yes| OffsetCount["Use Offset with Count: query.ToPagedListAsync(params)"]
     DatasetCheck -->|No| InfiniteScroll["Can UI use Infinite Scroll or 'Load More'?"]
     
     InfiniteScroll -->|Yes| KeysetRec
-    InfiniteScroll -->|No| CountlessOffset["Use Count-less Offset or Partitioned Filter<br><code>query.ToPagedListWithoutCountAsync()</code>"]
+    InfiniteScroll -->|No| CountlessOffset["Use Count-less Offset or Partitioned Filter: query.ToPagedListWithoutCountAsync()"]
 ```
 
 ---

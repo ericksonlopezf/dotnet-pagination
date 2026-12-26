@@ -1,5 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Security.Cryptography;
 using System.Threading;
 using DemoApp.Infrastructure;
 using EricksonLopez.Pagination;
@@ -12,19 +13,15 @@ using Microsoft.AspNetCore.Routing;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 6 — Error Handling.
-/// Demonstrates: InvalidPaginationCursorException, ExpiredPaginationCursorException,
-/// ReplayedPaginationCursorException (cursor single-use replay attack protection),
-/// PaginationExceptionHandler (IExceptionHandler .NET 8+), and defensive recovery.
-/// </summary>
 public static class Level6ErrorHandling
 {
+    private static readonly byte[] EphemeralDemoKey = RandomNumberGenerator.GetBytes(32);
+
     public static void MapLevel6Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level6").WithTags("Level 6 - Error Handling");
 
-        // ─── 6a. Invalid cursor — InvalidPaginationCursorException ───────────
+        // 6a. Invalid cursor — InvalidPaginationCursorException
         group.MapGet("/products/bad-cursor", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -44,7 +41,7 @@ public static class Level6ErrorHandling
         })
         .WithSummary("InvalidPaginationCursorException: tampered cursor intercepted by PaginationExceptionHandler (HTTP 400)");
 
-        // ─── 6b. Expired cursor — HmacCursorEncoder with TTL ──────────────────
+        // 6b. Expired cursor — HmacCursorEncoder with TTL
         group.MapGet("/products/ttl-cursor", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -53,7 +50,7 @@ public static class Level6ErrorHandling
             // HmacCursorEncoder with timeToLive: cursors that expire after a configured TTL.
             // ExpiredPaginationCursorException derives from InvalidPaginationCursorException.
             var ttlEncoder = new HmacCursorEncoder(
-                secretKey: "DemoKey-MustBe32BytesLong-ForHMACSHA256",
+                secretKey: EphemeralDemoKey,
                 timeToLive: TimeSpan.FromSeconds(1)); // short TTL for demo
 
             try
@@ -84,7 +81,7 @@ public static class Level6ErrorHandling
         })
         .WithSummary("ExpiredPaginationCursorException: TTL cursors with distinct operational expiration vs security tampering");
 
-        // ─── 6c. Explicit endpoint-level try/catch handling ──────────────────
+        // 6c. Explicit endpoint-level try/catch handling
         group.MapGet("/products/safe-cursor", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -114,7 +111,7 @@ public static class Level6ErrorHandling
         })
         .WithSummary("Explicit error handling: direct try/catch inside endpoint for custom error responses");
 
-        // ─── 6d. PaginationParameters out of range ───────────────────────────
+        // 6d. PaginationParameters out of range
         group.MapGet("/products/param-validation", (
             [AsParameters] PaginationParameters pagination) =>
         {
@@ -129,7 +126,7 @@ public static class Level6ErrorHandling
         })
         .WithSummary("Automatic PaginationParameters validation: ArgumentOutOfRangeException during binding");
 
-        // ─── 6e. ReplayedPaginationCursorException — single-use cursors ───────
+        // 6e. ReplayedPaginationCursorException — single-use cursors
         group.MapGet("/products/replay-demo", async (
             [AsParameters] CursorPaginationParameters cursor,
             bool simulateReplay,
@@ -140,7 +137,7 @@ public static class Level6ErrorHandling
             // is decoded for a second time. It is a subtype of InvalidPaginationCursorException.
             var replayStore = new InMemoryCursorReplayStore();
             using var replayEncoder = new HmacCursorEncoder(
-                secretKey: "DemoKey-MustBe32BytesLong-ForHMACSHA256",
+                secretKey: EphemeralDemoKey,
                 replayStore: replayStore,
                 timeToLive: TimeSpan.FromMinutes(5));
 

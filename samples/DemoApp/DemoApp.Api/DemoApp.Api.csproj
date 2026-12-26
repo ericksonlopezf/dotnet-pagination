@@ -1,17 +1,14 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
-    <!-- Sample project â€” suppress audit warnings for transitive deps and deprecated API warnings.
-         ASPDEPR002: WithOpenApi() deprecated in .NET 10 â€” use MapOpenApi() instead.
-         NU1903: transitive Microsoft.OpenApi 2.0.0 vulnerability (direct dep is 10.0.10).
-    -->
-    <NuGetAuditSuppress>GHSA-v5pm-xwqc-g5wc</NuGetAuditSuppress>
+    <ImplicitUsings>disable</ImplicitUsings>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);NU1903;NU1902;NU1901</NoWarn>
-    <!-- Suppress obsolete usage warnings as errors â€” sample intentionally shows API evolution -->
-    <WarningsNotAsErrors>ASPDEPR002</WarningsNotAsErrors>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <NoWarn>$(NoWarn);CA1861</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

@@ -32,6 +32,7 @@ public class PaginationEndpointFilterTests
         _serviceProvider = Substitute.For<IServiceProvider>();
         _optionsSnapshot = Substitute.For<IOptionsSnapshot<PaginationCoreOptions>>();
         _logger = Substitute.For<ILogger<PaginationEndpointFilter>>();
+        _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         _serviceProvider.GetService(typeof(IOptionsSnapshot<PaginationCoreOptions>)).Returns(_optionsSnapshot);
         _serviceProvider.GetService(typeof(ILogger<PaginationEndpointFilter>)).Returns(_logger);
@@ -62,8 +63,11 @@ public class PaginationEndpointFilterTests
         badRequest.StatusCode.Should().Be(400);
 
         var valueResult = result.Should().BeAssignableTo<Microsoft.AspNetCore.Http.IValueHttpResult>().Subject;
-        valueResult.Value.Should().NotBeNull();
-        valueResult.Value!.ToString().Should().Contain("pageSize cannot exceed 50");
+        var problem = valueResult.Value.Should().BeOfType<Microsoft.AspNetCore.Mvc.ProblemDetails>().Which;
+        problem.Status.Should().Be(400);
+        problem.Title.Should().Be("Invalid Pagination Parameters");
+        problem.Type.Should().Be("https://tools.ietf.org/html/rfc9110#section-15.5.1");
+        problem.Detail.Should().Be("pageSize cannot exceed 50.");
     }
 
     [Fact]
@@ -339,8 +343,11 @@ public class PaginationEndpointFilterTests
         badRequest.StatusCode.Should().Be(400);
 
         var valueResult = result.Should().BeAssignableTo<Microsoft.AspNetCore.Http.IValueHttpResult>().Subject;
-        valueResult.Value.Should().NotBeNull();
-        valueResult.Value!.ToString().Should().Contain("Cursor pagination first/last cannot exceed 50");
+        var problem = valueResult.Value.Should().BeOfType<Microsoft.AspNetCore.Mvc.ProblemDetails>().Which;
+        problem.Status.Should().Be(400);
+        problem.Title.Should().Be("Invalid Pagination Parameters");
+        problem.Type.Should().Be("https://tools.ietf.org/html/rfc9110#section-15.5.1");
+        problem.Detail.Should().Be("Cursor pagination first/last cannot exceed 50.");
     }
 
     [Fact]
@@ -361,6 +368,234 @@ public class PaginationEndpointFilterTests
         var result = await filter.InvokeAsync(context, next);
 
         result.Should().Be("next_result");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OffsetPagination_ExceedsDeepOffsetWarning_WithoutLogger_CallsNext()
+    {
+        var options = new PaginationCoreOptions { MaxPageSize = 50, DeepOffsetWarningThreshold = 100 };
+        _optionsSnapshot.Value.Returns(options);
+        _serviceProvider.GetService(typeof(ILogger<PaginationEndpointFilter>)).Returns((object?)null);
+
+        var filter = new PaginationEndpointFilter();
+        var context = Substitute.For<EndpointFilterInvocationContext>();
+        context.HttpContext.Returns(_httpContext);
+        context.Arguments.Returns(new List<object?> { PaginationParameters.Create(10, 20) });
+
+        var next = Substitute.For<EndpointFilterDelegate>();
+        next(context).Returns(new ValueTask<object?>("next_result"));
+
+        var result = await filter.InvokeAsync(context, next);
+
+        result.Should().Be("next_result");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OffsetPagination_OmittedPageSize_AppliesConfiguredDefaultPageSize()
+    {
+        var options = new PaginationCoreOptions { DefaultPageSize = 25, MaxPageSize = 100 };
+        _optionsSnapshot.Value.Returns(options);
+        _httpContext.Request.QueryString = new QueryString("?page=2");
+
+        var filter = new PaginationEndpointFilter();
+        var context = Substitute.For<EndpointFilterInvocationContext>();
+        context.HttpContext.Returns(_httpContext);
+        var arguments = new List<object?> { PaginationParameters.Create(2, 10) };
+        context.Arguments.Returns(arguments);
+
+        var next = Substitute.For<EndpointFilterDelegate>();
+        next(context).Returns(new ValueTask<object?>("next_result"));
+
+        var result = await filter.InvokeAsync(context, next);
+
+        result.Should().Be("next_result");
+        arguments[0].As<PaginationParameters>().PageSize.Should().Be(25);
+    }
+
+    [Theory]
+    [InlineData("?page=abc", "page must be a valid integer.")]
+    [InlineData("?page=0", "page must be greater than or equal to 1.")]
+    [InlineData("?page=-1", "page must be greater than or equal to 1.")]
+    [InlineData("?pageSize=xyz", "pageSize must be a valid integer.")]
+    [InlineData("?pageSize=0", "pageSize must be greater than or equal to 1.")]
+    [InlineData("?pageSize=-1", "pageSize must be greater than or equal to 1.")]
+    [InlineData("?pageSize=101", "pageSize cannot exceed 100.")]
+    [InlineData("?first=bad", "first must be a valid integer.")]
+    [InlineData("?first=0", "first must be greater than or equal to 1.")]
+    [InlineData("?first=-1", "first must be greater than or equal to 1.")]
+    [InlineData("?first=101", "Cursor pagination first/last cannot exceed 100.")]
+    [InlineData("?last=bad", "last must be a valid integer.")]
+    [InlineData("?last=0", "last must be greater than or equal to 1.")]
+    [InlineData("?last=-1", "last must be greater than or equal to 1.")]
+    [InlineData("?last=101", "Cursor pagination first/last cannot exceed 100.")]
+    [InlineData("?first=10&last=10", "Cursor pagination first and last are mutually exclusive.")]
+    [InlineData("?after=a1&before=b1", "Cursor pagination after and before are mutually exclusive.")]
+    [InlineData("?first=10&before=b1", "Cursor pagination first and before cannot be combined.")]
+    [InlineData("?last=10&after=a1", "Cursor pagination last and after cannot be combined.")]
+    public async Task InvokeAsync_MalformedOrConflictingQueryString_Returns400ProblemDetails(string queryString, string expectedDetail)
+    {
+        _optionsSnapshot.Value.Returns(new PaginationCoreOptions { MaxPageSize = 100 });
+        _httpContext.Request.QueryString = new QueryString(queryString);
+
+        var filter = new PaginationEndpointFilter();
+        var context = Substitute.For<EndpointFilterInvocationContext>();
+        context.HttpContext.Returns(_httpContext);
+        context.Arguments.Returns(new List<object?> { PaginationParameters.Default });
+
+        var next = Substitute.For<EndpointFilterDelegate>();
+        var result = await filter.InvokeAsync(context, next);
+
+        var statusResult = result.Should().BeAssignableTo<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>().Which;
+        statusResult.StatusCode.Should().Be(400);
+        var valueResult = result.Should().BeAssignableTo<Microsoft.AspNetCore.Http.IValueHttpResult>().Subject;
+        var problem = valueResult.Value.Should().BeOfType<Microsoft.AspNetCore.Mvc.ProblemDetails>().Which;
+        problem.Status.Should().Be(400);
+        problem.Title.Should().Be("Invalid Pagination Parameters");
+        problem.Type.Should().Be("https://tools.ietf.org/html/rfc9110#section-15.5.1");
+        problem.Detail.Should().Be(expectedDetail);
+        await next.DidNotReceiveWithAnyArgs().Invoke(default!);
+    }
+
+    [Theory]
+    [InlineData("?page=1&pageSize=1")]
+    [InlineData("?page=1&pageSize=100")]
+    [InlineData("?first=1&after=a1")]
+    [InlineData("?last=1&before=b1")]
+    [InlineData("?first=100")]
+    [InlineData("?last=100")]
+    public async Task InvokeAsync_ValidBoundaryQueryStrings_CallsNext(string queryString)
+    {
+        _optionsSnapshot.Value.Returns(new PaginationCoreOptions { MaxPageSize = 100 });
+        _httpContext.Request.QueryString = new QueryString(queryString);
+
+        var filter = new PaginationEndpointFilter();
+        var context = Substitute.For<EndpointFilterInvocationContext>();
+        context.HttpContext.Returns(_httpContext);
+        context.Arguments.Returns(new List<object?> { PaginationParameters.Create(1, 10) });
+
+        var next = Substitute.For<EndpointFilterDelegate>();
+        next(context).Returns(new ValueTask<object?>("ok"));
+
+        var result = await filter.InvokeAsync(context, next);
+
+        result.Should().Be("ok");
+        await next.Received(1).Invoke(context);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OffsetPagination_ExplicitOrCustomPageSize_IsNotOverwrittenByDefaultPageSize()
+    {
+        _optionsSnapshot.Value.Returns(new PaginationCoreOptions { DefaultPageSize = 25, MaxPageSize = 100 });
+        _httpContext.Request.QueryString = new QueryString("?page=1&pageSize=10");
+
+        var filter = new PaginationEndpointFilter();
+        var context = Substitute.For<EndpointFilterInvocationContext>();
+        context.HttpContext.Returns(_httpContext);
+        var explicitArgs = new List<object?> { "ignored", PaginationParameters.Create(1, 10) };
+        context.Arguments.Returns(explicitArgs);
+
+        var next = Substitute.For<EndpointFilterDelegate>();
+        next(context).Returns(new ValueTask<object?>("ok"));
+
+        await filter.InvokeAsync(context, next);
+        explicitArgs[1].As<PaginationParameters>().PageSize.Should().Be(10);
+
+        // Whitespace pageSize counts as omitted and receives DefaultPageSize; non-default arg value (15) is preserved
+        _httpContext.Request.QueryString = new QueryString("?page=1&pageSize=%20%20");
+        var omittedArgs = new List<object?> { PaginationParameters.Create(1, 10) };
+        context.Arguments.Returns(omittedArgs);
+        await filter.InvokeAsync(context, next);
+        omittedArgs[0].As<PaginationParameters>().PageSize.Should().Be(25);
+
+        _httpContext.Request.QueryString = QueryString.Empty;
+        var customArgs = new List<object?> { PaginationParameters.Create(1, 15) };
+        context.Arguments.Returns(customArgs);
+        await filter.InvokeAsync(context, next);
+        customArgs[0].As<PaginationParameters>().PageSize.Should().Be(15);
+        _httpContext.Request.QueryString = new QueryString("?page=%20&pageSize=%20&first=%20&last=%20&after=%20&before=%20");
+        var whitespaceQueryArgs = new List<object?> { PaginationParameters.Create(1, 10) };
+        context.Arguments.Returns(whitespaceQueryArgs);
+        await filter.InvokeAsync(context, next);
+        whitespaceQueryArgs[0].As<PaginationParameters>().PageSize.Should().Be(25);
+
+        // Null query collection fallback
+        var mockHttpContext = Substitute.For<HttpContext>();
+        var mockRequest = Substitute.For<HttpRequest>();
+        mockRequest.Query.Returns((IQueryCollection)null!);
+        mockHttpContext.Request.Returns(mockRequest);
+        mockHttpContext.RequestServices.Returns(_serviceProvider);
+        var nullQueryContext = Substitute.For<EndpointFilterInvocationContext>();
+        nullQueryContext.HttpContext.Returns(mockHttpContext);
+        nullQueryContext.Arguments.Returns(new List<object?> { PaginationParameters.Create(1, 15) });
+        var nullQueryNext = Substitute.For<EndpointFilterDelegate>();
+        nullQueryNext(nullQueryContext).Returns(new ValueTask<object?>("ok"));
+        (await filter.InvokeAsync(nullQueryContext, nullQueryNext)).Should().Be("ok");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WithClampPageSizeToMaxOptIn_ClampsQueryStringAndCursorArgumentsIncludingLast()
+    {
+        _optionsSnapshot.Value.Returns(new PaginationCoreOptions { MaxPageSize = 50 });
+        var aspOptions = Substitute.For<IOptionsSnapshot<PaginationAspNetCoreOptions>>();
+        aspOptions.Value.Returns(new PaginationAspNetCoreOptions { ClampPageSizeToMax = true });
+        _serviceProvider.GetService(typeof(IOptionsSnapshot<PaginationAspNetCoreOptions>)).Returns(aspOptions);
+        _httpContext.Request.QueryString = new QueryString("?pageSize=200&first=200");
+
+        var filter = new PaginationEndpointFilter();
+        var context = Substitute.For<EndpointFilterInvocationContext>();
+        context.HttpContext.Returns(_httpContext);
+
+        var arguments = new List<object?>
+        {
+            PaginationParameters.Create(2, 200),
+            new CursorPaginationParameters { First = 200, After = "a1" },
+            new CursorPaginationParameters { Last = 200, Before = "b1" }
+        };
+        context.Arguments.Returns(arguments);
+
+        var next = Substitute.For<EndpointFilterDelegate>();
+        next(context).Returns(new ValueTask<object?>("next_result"));
+
+        var result = await filter.InvokeAsync(context, next);
+
+        result.Should().Be("next_result");
+        var clampedOffset = arguments[0].As<PaginationParameters>();
+        clampedOffset.Page.Should().Be(2);
+        clampedOffset.PageSize.Should().Be(50);
+
+        var clampedForward = arguments[1].As<CursorPaginationParameters>();
+        clampedForward.First.Should().Be(50);
+        clampedForward.Last.Should().BeNull();
+        clampedForward.After.Should().Be("a1");
+        clampedForward.Before.Should().BeNull();
+
+        var clampedBackward = arguments[2].As<CursorPaginationParameters>();
+        clampedBackward.First.Should().BeNull();
+        clampedBackward.Last.Should().Be(50);
+        clampedBackward.After.Should().BeNull();
+        clampedBackward.Before.Should().Be("b1");
+
+        // QueryString last=200 is also permitted through ValidateQueryString when ClampPageSizeToMax=true
+        _httpContext.Request.QueryString = new QueryString("?last=200");
+        var resultLast = await filter.InvokeAsync(context, next);
+        resultLast.Should().Be("next_result");
+
+        // Without ClampPageSizeToMax, Last=200 in argument is rejected
+        aspOptions.Value.Returns(new PaginationAspNetCoreOptions { ClampPageSizeToMax = false });
+        _httpContext.Request.QueryString = QueryString.Empty;
+        context.Arguments.Returns(new List<object?> { new CursorPaginationParameters { Last = 200 } });
+        var rejectedLast = await filter.InvokeAsync(context, next);
+        var problem = rejectedLast.Should().BeAssignableTo<Microsoft.AspNetCore.Http.IValueHttpResult>()
+            .Subject.Value.Should().BeOfType<Microsoft.AspNetCore.Mvc.ProblemDetails>().Which;
+        problem.Status.Should().Be(400);
+        problem.Detail.Should().Be("Cursor pagination first/last cannot exceed 50.");
+    }
+
+    [Fact]
+    public void PaginationErrorResponse_ToString_FormatsStructuredMessage()
+    {
+        var response = new PaginationErrorResponse("invalid page");
+        response.ToString().Should().Be("{ error = invalid page }");
     }
 }
 

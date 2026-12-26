@@ -1,48 +1,52 @@
 # EricksonLopez.Pagination.Cosmos
 
-Cosmos DB cursor pagination extensions for the `EricksonLopez.Pagination` ecosystem.
+Azure Cosmos DB forward continuation-token cursor pagination extensions (`ToCursorPagedListAsync`) for `EricksonLopez.Pagination`, targeting `net10.0` (`IsAotCompatible=false` due to `Microsoft.Azure.Cosmos` SDK reflection/serialization).
 
-## Overview
-
-This package extends the `Container` class from `Microsoft.Azure.Cosmos` to natively support cursor pagination. It leverages the Cosmos SDK's built-in `ContinuationToken` mechanism to provide efficient, index-backed cursor pagination.
+> **Full Ecosystem Documentation:** [Repository README](https://github.com/ericksonlopezf/dotnet-pagination#readme) | [Official Docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | [Web Portal](https://ericksonlopez.dev/pagination)
 
 ## Installation
 
-```xml
-<PackageReference Include="EricksonLopez.Pagination.Cosmos" Version="2.0.0" />
+```bash
+dotnet add package EricksonLopez.Pagination.Cosmos
 ```
 
-## Usage
+## Quick Start
 
-Use the `ToCursorPagedListAsync` extension method on your Cosmos `Container`.
+Paginate a Cosmos DB `Container` forward-only with signed/compressed continuation tokens via `ICursorEncoder` (`Last`/`Before` throw `NotSupportedException`):
 
 ```csharp
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
 using EricksonLopez.Pagination.Cosmos;
+using Microsoft.Azure.Cosmos;
 
-// 1. Define your query
-var query = new QueryDefinition("SELECT * FROM c WHERE c.partitionKey = 'users'");
+public sealed record UserDocument(string Id, string PartitionKey, string DisplayName);
 
-// 2. Define parameters (usually mapped from an API request)
-var parameters = new CursorPaginationParameters 
-{ 
-    First = 10,
-    After = "..." // Cursor from the previous page
-};
+public static class CosmosUserQueries
+{
+    public static Task<ICursorPagedList<UserDocument>> GetUsersPageAsync(
+        Container container,
+        CursorPaginationParameters parameters,
+        ICursorEncoder cursorEncoder,
+        CancellationToken cancellationToken)
+    {
+        var query = new QueryDefinition("SELECT * FROM c WHERE c.partitionKey = @pk")
+            .WithParameter("@pk", "users");
 
-// 3. Paginate
-var pagedList = await container.ToCursorPagedListAsync<User>(query, parameters);
-
-// pagedList.Items contains the results
-// pagedList.EndCursor contains the token for the next page
+        return container.ToCursorPagedListAsync<UserDocument>(
+            query,
+            parameters,
+            cursorEncoder,
+            maxPageSize: 100,
+            cancellationToken: cancellationToken);
+    }
+}
 ```
 
-## Limitations
+## Key Types & Capabilities
 
-> [!WARNING]
-> **Backward Pagination is NOT supported.**
-> 
-> Cosmos DB's `ContinuationToken` only allows moving forward through a result set. Because of this architectural limitation of Cosmos DB, passing a `Last` or `Before` parameter to `ToCursorPagedListAsync` will throw a `NotSupportedException`.
-
-## Cursor Format
-
-The cursor (`EndCursor`) returned by this package is an opaque, Base64-encoded wrapper around the native Cosmos DB continuation token. When passed back in the `After` parameter, it is safely decoded and passed to the Cosmos DB SDK.
+| Type / Extension | Responsibility | Native AOT |
+|---|---|:---:|
+| `CosmosPaginationExtensions` | `Container.ToCursorPagedListAsync<T>` wrapping Cosmos `ContinuationToken` with Brotli compression, chunking, and `ICursorEncoder` signing | ❌ |
+| `CosmosPaginationExtensions.DefaultEncoder` | Fallback `ICursorEncoder` property when no explicit encoder or `IServiceProvider` is passed | ❌ |

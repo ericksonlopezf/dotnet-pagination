@@ -4,9 +4,11 @@
     <DataCollectors>
       <DataCollector friendlyName="XPlat code coverage">
         <Configuration>
-          <Exclude>[*]*PaginationJsonSerializerContext*,[*]*RegexGenerator*,[*]*PaginationETagOptions*</Exclude>
-          <ExcludeByAttribute>ExcludeFromCodeCoverageAttribute,GeneratedCodeAttribute,CompilerGeneratedAttribute</ExcludeByAttribute>
-          <ExcludeByFile>**/*.g.cs,**/*.g.i.cs</ExcludeByFile>
+          <Format>cobertura,lcov</Format>
+          <Include>[EricksonLopez.Pagination*]*</Include>
+          <Exclude>[*Tests*]*,[*Fuzzing*]*,[*Benchmarks*]*,[*AotSmokeTest*]*,[*]System.Text.RegularExpressions.*,[*]*.PaginationJsonSerializerContext*,[*]__OptionValidation*,[*]EricksonLopez.Pagination.Grpc.*Message,[*]EricksonLopez.Pagination.Grpc.PaginationReflection,[*]System.Text.Json.SourceGeneration.*</Exclude>
+          <ExcludeByFile>**/*.g.cs,**/*.Designer.cs,**/obj/**/*.cs,**/Microsoft.CodeAnalysis.CodeGen/**/*.cs</ExcludeByFile>
+          <ExcludeByAttribute>CompilerGeneratedAttribute,GeneratedCodeAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
         </Configuration>
       </DataCollector>
     </DataCollectors>

@@ -1,60 +1,56 @@
 # EricksonLopez.Pagination.LinqToDB
 
-LinqToDB provider adapter for the `EricksonLopez.Pagination` ecosystem, providing both Offset and N-column Keyset pagination.
+LinqToDB `IQueryable<T>` offset, count-less $N+1$, N-column keyset, and `IAsyncEnumerable<T>` streaming pagination extensions for `EricksonLopez.Pagination`, targeting `net10.0` (`IsAotCompatible=false` due to LINQ expression compilation).
+
+> **Full Ecosystem Documentation:** [Repository README](https://github.com/ericksonlopezf/dotnet-pagination#readme) | [Official Docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | [Web Portal](https://ericksonlopez.dev/pagination)
 
 ## Installation
 
-```xml
-<PackageReference Include="EricksonLopez.Pagination.LinqToDB" Version="2.0.0" />
+```bash
+dotnet add package EricksonLopez.Pagination.LinqToDB
 ```
 
 ## Quick Start
 
-### 1. Offset Pagination
+Execute offset (`ToPagedListAsync`), count-less (`ToPagedListWithoutCountAsync`), or multi-column keyset (`Keyset(...).ToCursorPagedListAsync`) queries over a LinqToDB `IDataContext`:
 
 ```csharp
-using LinqToDB;
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using EricksonLopez.Pagination.Abstractions;
 using EricksonLopez.Pagination.LinqToDB;
+using LinqToDB;
 
-public async Task<IPagedList<Product>> GetProductsAsync(
-    IDataContext db,
-    PaginationParameters parameters,
-    CancellationToken cancellationToken)
+public sealed record ProductRow(Guid Id, string Name, DateTimeOffset CreatedAt, bool IsActive);
+public sealed record ProductSummaryDto(Guid Id, string Name);
+
+public static class LinqToDbProductQueries
 {
-    return await db.GetTable<Product>()
-        .Where(p => p.IsActive)
-        .OrderBy(p => p.Name)
-        .ToPagedListAsync(parameters, cancellationToken);
+    public static Task<ICursorPagedList<ProductSummaryDto>> GetKeysetPageAsync(
+        IDataContext db,
+        CursorPaginationParameters parameters,
+        ICursorEncoder encoder,
+        CancellationToken cancellationToken)
+    {
+        return db.GetTable<ProductRow>()
+            .Where(static p => p.IsActive)
+            .Keyset(parameters, cursorEncoder: encoder)
+            .Descending(static p => p.CreatedAt)
+            .Ascending(static p => p.Id)
+            .ToCursorPagedListAsync(
+                static p => new ProductSummaryDto(p.Id, p.Name),
+                cancellationToken);
+    }
 }
 ```
 
-### 2. High-Performance Keyset Pagination
+## Key Types & Capabilities
 
-```csharp
-using LinqToDB;
-using EricksonLopez.Pagination.Abstractions;
-using EricksonLopez.Pagination.LinqToDB;
-
-public async Task<ICursorPagedList<Product>> GetProductsKeysetAsync(
-    IDataContext db,
-    CursorPaginationParameters parameters,
-    CancellationToken cancellationToken)
-{
-    return await db.GetTable<Product>()
-        .Where(p => p.IsActive)
-        .Keyset(parameters)
-        .Ascending(p => p.CreatedAt)
-        .Ascending(p => p.Id)
-        .ToCursorPagedListAsync(cancellationToken);
-}
-```
-
-### 3. Lightweight Projections
-
-```csharp
-var pagedDtos = await db.GetTable<Product>()
-    .Keyset(parameters)
-    .Ascending(p => p.Id)
-    .ToCursorPagedListAsync(p => new ProductDto(p.Id, p.Name), cancellationToken);
-```
+| Type / Extension | Responsibility | Native AOT |
+|---|---|:---:|
+| `QueryableLinqToDBExtensions` | `Keyset(...)`, `ToPagedListAsync(...)`, and `ToPagedListWithoutCountAsync(...)` extensions over `IQueryable<T>` | ❌ |
+| `KeysetBuilder<T>` | Fluent N-column keyset builder (`Ascending`, `Descending`, `ToCursorPagedListAsync`) | ❌ |
+| `QueryableCursorProjectionExtensions` | Database-projected keyset queries (`ToCursorPagedListAsync(selector, ...)`) | ❌ |
+| `KeysetStreamingLinqToDBExtensions` | Constant-memory `IAsyncEnumerable<T>` keyset batch streaming | ❌ |

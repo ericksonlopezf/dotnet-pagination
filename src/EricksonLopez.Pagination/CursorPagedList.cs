@@ -13,7 +13,6 @@ namespace EricksonLopez.Pagination;
 /// </summary>
 /// <typeparam name="T">The type of elements contained in the page.</typeparam>
 public class CursorPagedList<T> : ICursorPagedList<T>
-#pragma warning restore S4035
 {
     private readonly IReadOnlyList<T> _items;
 
@@ -64,7 +63,6 @@ public class CursorPagedList<T> : ICursorPagedList<T>
 
 
 
-    // ─── Factory methods ──────────────────────────────────────────────────────
 
     /// <summary>
     /// Creates a new <see cref="CursorPagedList{T}"/> from the specified items and cursor metadata.
@@ -75,7 +73,7 @@ public class CursorPagedList<T> : ICursorPagedList<T>
     /// <param name="hasPreviousPage"><see langword="true"/> if a preceding page exists; otherwise, <see langword="false"/>.</param>
     /// <param name="hasNextPage"><see langword="true"/> if a subsequent page exists; otherwise, <see langword="false"/>.</param>
     /// <returns>A new <see cref="CursorPagedList{T}"/> containing the specified elements and metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
     [Pure]
     public static CursorPagedList<T> Create(
         IReadOnlyList<T> items,
@@ -84,7 +82,7 @@ public class CursorPagedList<T> : ICursorPagedList<T>
         bool hasPreviousPage,
         bool hasNextPage)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
+        ArgumentNullException.ThrowIfNull(items);
 
         return new CursorPagedList<T>(items, startCursor, endCursor, hasPreviousPage, hasNextPage);
     }
@@ -97,17 +95,21 @@ public class CursorPagedList<T> : ICursorPagedList<T>
     /// <typeparam name="TResult">The type of elements contained in the projected page.</typeparam>
     /// <param name="selector">A transform function to apply to each element.</param>
     /// <returns>A new <see cref="CursorPagedList{TResult}"/> containing the transformed elements and preserved metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/></exception>
-    // Stryker disable once all
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
     public virtual CursorPagedList<TResult> Map<TResult>(Func<T, TResult> selector)
     {
-        if (selector is null) throw new ArgumentNullException(nameof(selector));
+        ArgumentNullException.ThrowIfNull(selector);
 
         var count = _items.Count;
         var mapped = new TResult[count];
         for (var i = 0; i < count; i++)
         {
             mapped[i] = selector(_items[i]);
+        }
+
+        if (this is ICountedCursorPagedList<T> counted)
+        {
+            return new CountedCursorPagedList<TResult>(mapped, counted.ExactTotalCount, StartCursor, EndCursor, HasPreviousPage, HasNextPage);
         }
 
         return new CursorPagedList<TResult>(mapped, StartCursor, EndCursor, HasPreviousPage, HasNextPage);

@@ -14,27 +14,63 @@ using Microsoft.Extensions.Logging;
 
 namespace EricksonLopez.Pagination.EntityFrameworkCore;
 
-
-// Stryker restore all
-
 /// <summary>
 /// Provides extension methods for EF Core <see cref="IQueryable{T}"/> to create paginated results.
 /// </summary>
 /// <remarks>
-/// <b>Native AOT</b>: The cursor-based methods (<c>ToCursorPagedListAsync</c>
-/// and their overloads) use <c>Expression.Compile()</c> internally and are
-/// <b>not compatible with Native AOT</b>. For AOT scenarios, use the Dapper extensions
-/// with manually-written SQL.
+/// Native AOT: Dynamic filtering and sorting methods (<c>ApplyFilter</c>, <c>ApplySort</c>, and their integrated overloads) use runtime reflection and expression compilation internally and are not compatible with Native AOT. For AOT scenarios, use strongly typed expressions, source-generated filter providers, or Dapper extensions with manually written SQL.
 /// </remarks>
 
 public static class QueryableExtensions
 {
     /// <summary>
-    /// The EF Core provider name used by Npgsql. Extracted as a constant to prevent
+    /// Specifies the EF Core provider name used by Npgsql. Extracted as a constant to prevent
     /// fragile string comparisons that break if Npgsql changes its provider name in a future release.
     /// </summary>
     internal const string NpgsqlProviderName = "Npgsql.EntityFrameworkCore.PostgreSQL";
     internal const string SqlServerProviderName = "Microsoft.EntityFrameworkCore.SqlServer";
+
+    private static readonly Action<ILogger, int, int, Exception?> LogPageSizeCapped =
+        LoggerMessage.Define<int, int>(
+            LogLevel.Warning,
+            new EventId(1, nameof(QueryableExtensions)),
+            "Pagination requested PageSize {RequestedPageSize} which exceeds the maximum allowed {MaxPageSize}. PageSize was capped.");
+
+    private static readonly Action<ILogger, int, Exception?> LogDeepOffset =
+        LoggerMessage.Define<int>(
+            LogLevel.Warning,
+            new EventId(2, nameof(QueryableExtensions)),
+            "Pagination executed a deep offset ({SkipAmount} rows skipped), which may cause performance degradation.");
+
+    private static readonly Action<ILogger, string, Exception?> LogApproxCountFilteredFallback =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(3, nameof(QueryableExtensions)),
+            "Approximate count skipped for '{Type}' because the query contains a filter predicate, set operation, or global query filter. Falling back to exact filtered count.");
+
+    private static readonly Action<ILogger, long, string, Exception?> LogApproxCountStale =
+        LoggerMessage.Define<long, string>(
+            LogLevel.Warning,
+            new EventId(4, nameof(QueryableExtensions)),
+            "Approximate count returned {Count} for '{Type}'. Statistics may be stale. Falling back to standard count.");
+
+    private static readonly Action<ILogger, string, Exception?> LogApproxCountOverflow =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(5, nameof(QueryableExtensions)),
+            "Overflow computing approximate count for '{Type}' (likely reltuples=-1 for a table without statistics). Falling back to exact count.");
+
+    private static readonly Action<ILogger, string, Exception?> LogApproxCountDbError =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(6, nameof(QueryableExtensions)),
+            "Failed to get approximate count for '{Type}' due to a database error. Falling back to standard count.");
+
+    private static readonly Action<ILogger, string, Exception?> LogApproxCountInvalidOp =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(7, nameof(QueryableExtensions)),
+            "Failed to get approximate count for '{Type}' due to an invalid operation. Falling back to standard count.");
 
     /// <summary>
     /// Initializes a builder for N-column keyset pagination.
@@ -51,11 +87,11 @@ public static class QueryableExtensions
         CursorPaginationParameters parameters,
         int defaultPageSize = 10,
         ICursorEncoder? cursorEncoder = null,
-        bool acceptLegacyCursors = true)
+        bool acceptLegacyCursors = false)
     {
         return new KeysetBuilder<T>(source, parameters, defaultPageSize, cursorEncoder, acceptLegacyCursors);
     }
-    // ─── Offset pagination ────────────────────────────────────────────────────
+    // Offset pagination
 
     /// <summary>
     /// Materializes the query into a <see cref="PagedList{T}"/> using offset pagination.
@@ -69,6 +105,8 @@ public static class QueryableExtensions
     /// <param name="options">Optional pagination configuration options.</param>
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the paged list.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="useApproximateCount"/> is <see langword="true"/> for an unsupported EF Core database provider.</exception>
     public static async Task<IPagedList<T>> ToPagedListAsync<T>(
         this IQueryable<T> source,
         PaginationParameters parameters,
@@ -78,13 +116,11 @@ public static class QueryableExtensions
         IPaginationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once all
         using var activity = EricksonLopez.Pagination.Internal.PaginationActivity.Source.StartActivity("ToPagedListAsync");
         ApplyPaginationLimitsAndLog(source, parameters, maxPageSize, out var effectivePageSize, out var skipAmount, options);
 
         if (countTotal)
         {
-            // Stryker disable all : useApproximateCount falls back to normal count in Memory DB so results are identical
             var count = await GetTotalCountAsync(source, useApproximateCount, cancellationToken).ConfigureAwait(false);
 
             if (count == 0 && !useApproximateCount)
@@ -98,15 +134,15 @@ public static class QueryableExtensions
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            var adjustedCount = useApproximateCount ? Math.Max(count, skipAmount + items.Count) : count;
+            var adjustedCount = useApproximateCount ? Math.Max(count, (long)skipAmount + items.Count) : count;
             return PagedList<T>.WithCount(items, parameters, adjustedCount);
-            // Stryker restore all
         }
         else
         {
+            int takeCount = effectivePageSize == int.MaxValue ? int.MaxValue : effectivePageSize + 1;
             var items = await source
                 .Skip(skipAmount)
-                .Take(effectivePageSize + 1)
+                .Take(takeCount)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
@@ -134,6 +170,8 @@ public static class QueryableExtensions
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the projected paged list.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="useApproximateCount"/> is <see langword="true"/> for an unsupported EF Core database provider.</exception>
     public static async Task<IPagedList<TResult>> ToPagedListAsync<T, TResult>(
         this IQueryable<T> source,
         Expression<Func<T, TResult>> selector,
@@ -144,13 +182,10 @@ public static class QueryableExtensions
         CancellationToken cancellationToken = default,
         IPaginationOptions? options = null)
     {
-        // Stryker disable all
-        // Stryker disable all
         ApplyPaginationLimitsAndLog(source, parameters, maxPageSize, out var effectivePageSize, out var skipAmount, options);
 
         if (countTotal)
         {
-            // Stryker disable all : useApproximateCount falls back to normal count in Memory DB
             var count = await GetTotalCountAsync(source, useApproximateCount, cancellationToken).ConfigureAwait(false);
             if (count == 0 && !useApproximateCount) return PagedList<TResult>.Empty(parameters);
 
@@ -163,16 +198,16 @@ public static class QueryableExtensions
 
             // F-003 fix: ensure projected count matches fetched items if approximate count was too low
             var adjustedCount = useApproximateCount
-                ? Math.Max(count, skipAmount + items.Count)
+                ? Math.Max(count, (long)skipAmount + items.Count)
                 : count;
             return PagedList<TResult>.WithCount(items, parameters, adjustedCount);
-            // Stryker restore all
         }
         else
         {
+            int takeCount = effectivePageSize == int.MaxValue ? int.MaxValue : effectivePageSize + 1;
             var items = await source
                 .Skip(skipAmount)
-                .Take(effectivePageSize + 1)
+                .Take(takeCount)
                 .Select(selector)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
@@ -184,7 +219,7 @@ public static class QueryableExtensions
         }
     }
 
-    // ─── Integrated Filter + Sort + Paginate overloads ──────────────────────
+    // Integrated Filter + Sort + Paginate overloads
 
     /// <summary>
     /// Applies dynamic filtering, sorting, and offset pagination in a single operation.
@@ -201,7 +236,15 @@ public static class QueryableExtensions
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the paged list.</returns>
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation for filtering and sorting, which are incompatible with trimming and Native AOT.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A filter or sort property is invalid, or <paramref name="useApproximateCount"/> is <see langword="true"/> for an unsupported provider.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="InvalidOperationException">A dynamic sort field could not be resolved on <typeparamref name="T"/>.</exception>
     [RequiresUnreferencedCode("ApplyFilter and ApplySort use reflection, which is incompatible with trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("ApplyFilter and ApplySort use dynamic expression creation, which is incompatible with Native AOT.")]
     public static Task<IPagedList<T>> ToPagedListAsync<T>(
         this IQueryable<T> source,
         FilterParameters filter,
@@ -237,7 +280,15 @@ public static class QueryableExtensions
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the projected paged list.</returns>
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation for filtering and sorting, which are incompatible with trimming and Native AOT.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A filter or sort property is invalid, or <paramref name="useApproximateCount"/> is <see langword="true"/> for an unsupported provider.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="InvalidOperationException">A dynamic sort field could not be resolved on <typeparamref name="T"/>.</exception>
     [RequiresUnreferencedCode("ApplyFilter and ApplySort use reflection, which is incompatible with trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("ApplyFilter and ApplySort use dynamic expression creation, which is incompatible with Native AOT.")]
     public static Task<IPagedList<TResult>> ToPagedListAsync<T, TResult>(
         this IQueryable<T> source,
         FilterParameters filter,
@@ -267,6 +318,7 @@ public static class QueryableExtensions
     /// <param name="options">Optional pagination configuration options.</param>
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the paged list without computing total count.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static Task<IPagedList<T>> ToPagedListWithoutCountAsync<T>(
         this IQueryable<T> source,
         PaginationParameters parameters,
@@ -274,7 +326,6 @@ public static class QueryableExtensions
         IPaginationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once boolean : countTotal is explicitly false
         return source.ToPagedListAsync(parameters, countTotal: false, maxPageSize, useApproximateCount: false, options, cancellationToken);
     }
 
@@ -290,6 +341,7 @@ public static class QueryableExtensions
     /// <param name="options">Optional pagination configuration options.</param>
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the projected paged list without computing total count.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static Task<IPagedList<TResult>> ToPagedListWithoutCountAsync<T, TResult>(
         this IQueryable<T> source,
         Expression<Func<T, TResult>> selector,
@@ -298,7 +350,6 @@ public static class QueryableExtensions
         IPaginationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once boolean : countTotal is explicitly false
         return source.ToPagedListAsync(selector, parameters, countTotal: false, maxPageSize, useApproximateCount: false, cancellationToken, options);
     }
 
@@ -311,7 +362,7 @@ public static class QueryableExtensions
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>An <see cref="IAsyncEnumerable{T}"/> yielding paged lists sequentially.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="batchSize"/> is less than 1</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="batchSize"/> is less than 1.</exception>
     public static IAsyncEnumerable<IPagedList<T>> ToPagedListBatchedAsync<T>(
         this IQueryable<T> source,
         int batchSize = 1000,
@@ -324,7 +375,6 @@ public static class QueryableExtensions
         // F-005 fix: batchSize <= 0 would cause infinite loop. Validate eagerly.
         if (batchSize < 1)
         {
-            // Stryker disable once String : exception message wording is equivalent
             throw new ArgumentOutOfRangeException(nameof(batchSize), batchSize,
                 "batchSize must be greater than zero. A zero or negative batchSize would cause an infinite loop.");
         }
@@ -345,11 +395,9 @@ public static class QueryableExtensions
         // termination mechanisms are: HasNextPage == false (end of data) and cancellationToken.
         while (true)
         {
-            // Stryker disable once boolean : batched streaming does not rely on countTotal
             var paged = await source.ToPagedListAsync(parameters, countTotal: false, cancellationToken: cancellationToken, options: options).ConfigureAwait(false);
             if (paged.Count == 0) break;
             yield return paged;
-            // Stryker disable once Statement : breaking on !HasNextPage is equivalent because next iteration breaks on Count == 0
             if (!paged.HasNextPage) break;
             parameters = parameters with { Page = parameters.Page + 1 };
         }
@@ -357,7 +405,7 @@ public static class QueryableExtensions
 
 
 
-    // ─── Streaming ────────────────────────────────────────────────────────────
+    // Streaming
 
     /// <summary>
     /// Returns an <see cref="IAsyncEnumerable{T}"/> that asynchronously streams entities for the requested page.
@@ -368,7 +416,6 @@ public static class QueryableExtensions
     /// <param name="maxPageSize">The maximum allowed page size.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>An <see cref="IAsyncEnumerable{T}"/> yielding entities sequentially.</returns>
-    // Stryker disable all : LINQ AsyncEnumerable streaming wrapper
     public static IAsyncEnumerable<T> ToPagedAsyncEnumerable<T>(
         this IQueryable<T> source,
         PaginationParameters parameters,
@@ -382,7 +429,6 @@ public static class QueryableExtensions
         var safeSkip = skipCount > int.MaxValue ? int.MaxValue : (int)skipCount;
         return source.Skip(safeSkip).Take(effectivePageSize).AsAsyncEnumerable();
     }
-    // Stryker restore all
 
 
 
@@ -396,7 +442,13 @@ public static class QueryableExtensions
     /// <param name="defaultSort">An optional fallback sorting expression.</param>
     /// <param name="allowedProperties">An optional whitelist of property names permitted for sorting.</param>
     /// <returns>An <see cref="IQueryable{T}"/> with ordering applied.</returns>
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation, which are incompatible with trimming and Native AOT. Use strongly typed <see cref="Queryable.OrderBy{TSource, TKey}(IQueryable{TSource}, Expression{Func{TSource, TKey}})"/> expressions for AOT-safe sorting.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A sort column is invalid or not in <paramref name="allowedProperties"/>.</exception>
+    /// <exception cref="InvalidOperationException">A specified sort field could not be found on type <typeparamref name="T"/>.</exception>
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("ApplySort uses reflection to find the property, which is incompatible with trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("ApplySort uses dynamic expression creation, which is incompatible with Native AOT.")]
     public static IQueryable<T> ApplySort<T>(
         this IQueryable<T> source,
         SortParameters sortBy,
@@ -416,7 +468,7 @@ public static class QueryableExtensions
         }
 
 
-        var parts = sortBy.Value!.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+        var parts = sortBy.Value!.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
         IQueryable<T> currentSource = source;
         bool first = true;
@@ -430,7 +482,6 @@ public static class QueryableExtensions
             var colDir = direction;
 
             var spaceIndex = part.LastIndexOf(' ');
-            // Stryker disable once Equality : spaceIndex cannot be exactly 0 because Trim() removes leading spaces, so > 0 is identical to >= 0
             if (spaceIndex > 0)
             {
                 var suffix = part.Substring(spaceIndex + 1).ToLowerInvariant();
@@ -446,12 +497,10 @@ public static class QueryableExtensions
                 }
             }
 
-            // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
             SortParameters.ValidateColumnName(colName, allowedProperties);
 
             var lambda = PaginationExpressionCache.SortLambdas.GetOrAdd(new PaginationExpressionCache.SortCacheKey(typeof(T), colName), _ =>
             {
-                // Stryker disable once String : expression parameter name "x" is ignored by EF Core SQL translation
                 var p = Expression.Parameter(typeof(T), "x");
                 Expression property = p;
                 try
@@ -463,7 +512,6 @@ public static class QueryableExtensions
                 }
                 catch (ArgumentException ex)
                 {
-                    // Stryker disable once String
                     throw new InvalidOperationException($"Field '{colName}' not found.", ex);
                 }
                 return Expression.Lambda(property, p);
@@ -492,9 +540,7 @@ public static class QueryableExtensions
 
         if (first && defaultSort != null)
         {
-            // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
             return direction == SortDirection.Ascending
-                // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
                 ? source.OrderBy(defaultSort)
                 : source.OrderByDescending(defaultSort);
         }
@@ -502,7 +548,7 @@ public static class QueryableExtensions
         return currentSource;
     }
 
-    // ─── Filtering ────────────────────────────────────────────────────────────
+    // Filtering
 
     /// <summary>
     /// Applies a strongly typed filter provider to the queryable source.
@@ -512,14 +558,14 @@ public static class QueryableExtensions
     /// <param name="filterProvider">The strongly typed filter provider.</param>
     /// <param name="parameters">The filter parameters.</param>
     /// <returns>The filtered <see cref="IQueryable{T}"/>, or the original queryable if no filter is specified.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="filterProvider"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="filterProvider"/> is <see langword="null"/>.</exception>
     public static IQueryable<T> ApplyFilter<T>(
         this IQueryable<T> source,
         IFilterProvider<T> filterProvider,
         FilterParameters parameters)
     {
-        if (source == null) throw new ArgumentNullException(nameof(source));
-        if (filterProvider == null) throw new ArgumentNullException(nameof(filterProvider));
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(filterProvider);
         if (!parameters.HasValue) return source;
 
         var predicate = filterProvider.Build(parameters);
@@ -537,8 +583,11 @@ public static class QueryableExtensions
     /// <param name="allowedProperties">An optional whitelist of property names permitted for filtering.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>The filtered <see cref="IQueryable{T}"/>, or the original queryable if no filter is specified.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="parameters"/> exceeds the maximum permitted length</exception>
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation, which are incompatible with trimming and Native AOT. Use <see cref="ApplyFilter{T}(IQueryable{T}, IFilterProvider{T}, FilterParameters)"/> with a source-generated filter provider for AOT-compatible filtering.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="parameters"/> exceeds the maximum permitted length or violates filter validation rules.</exception>
     [RequiresUnreferencedCode("ApplyFilter uses reflection to locate entity properties by name, which is incompatible with trimming.")]
     [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("ApplyFilter uses expression compilation at runtime, which requires dynamic code generation and is incompatible with Native AOT.")]
     public static IQueryable<T> ApplyFilter<T>(
@@ -549,30 +598,20 @@ public static class QueryableExtensions
         IEnumerable<string>? allowedProperties = null,
         IPaginationOptions? options = null)
     {
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-        if (source == null) throw new ArgumentNullException(nameof(source));
+        ArgumentNullException.ThrowIfNull(source);
         if (!parameters.HasValue) return source;
 
-
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         int effectiveMaxComplexity = options?.MaxFilterComplexity ?? maxComplexity;
         int maxFilterStringLength = options?.MaxFilterStringLength ?? 1000;
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         int maxFilterValueLength = options?.MaxFilterValueLength ?? 200;
-        // SEC-3: Read the configurable property depth limit from options, defaulting to 3.
-        // This wires the MaxPropertyDepth option (defined in IPaginationOptions and PaginationCoreOptions)
-        // into the filter expression pipeline so it is actually enforced at runtime.
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         int maxPropertyDepth = options?.MaxPropertyDepth ?? 3;
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         if (parameters.Value!.Length > maxFilterStringLength)
         {
             throw new ArgumentException($"The filter string exceeds the maximum allowed length of {maxFilterStringLength} characters.");
         }
 
         var predicate = FilterExpression.Build<T>(parameters, effectiveMaxComplexity, unknownFieldBehavior, allowedProperties, maxFilterValueLength, maxPropertyDepth);
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         return predicate is not null ? source.Where(predicate) : source;
     }
 
@@ -588,8 +627,11 @@ public static class QueryableExtensions
     /// <param name="allowedProperties">An optional whitelist of property names permitted for filtering.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>The filtered <see cref="IQueryable{T}"/>, or the original queryable if no filter is specified.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="customOperatorProvider"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="parameters"/> exceeds the maximum permitted length</exception>
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation, which are incompatible with trimming and Native AOT. Use <see cref="ApplyFilter{T}(IQueryable{T}, IFilterProvider{T}, FilterParameters)"/> with a source-generated filter provider for AOT-compatible filtering.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="customOperatorProvider"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="parameters"/> exceeds the maximum permitted length or violates filter validation rules.</exception>
     [RequiresUnreferencedCode("ApplyFilter uses reflection to locate entity properties by name, which is incompatible with trimming.")]
     [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("ApplyFilter uses expression compilation at runtime, which requires dynamic code generation and is incompatible with Native AOT.")]
     public static IQueryable<T> ApplyFilter<T>(
@@ -601,31 +643,24 @@ public static class QueryableExtensions
         IEnumerable<string>? allowedProperties = null,
         IPaginationOptions? options = null)
     {
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-        if (source == null) throw new ArgumentNullException(nameof(source));
-        if (customOperatorProvider == null) throw new ArgumentNullException(nameof(customOperatorProvider));
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(customOperatorProvider);
         if (!parameters.HasValue) return source;
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         int effectiveMaxComplexity = options?.MaxFilterComplexity ?? maxComplexity;
         int maxFilterStringLength = options?.MaxFilterStringLength ?? 1000;
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         int maxFilterValueLength = options?.MaxFilterValueLength ?? 200;
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         int maxPropertyDepth = options?.MaxPropertyDepth ?? 3;
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         if (parameters.Value!.Length > maxFilterStringLength)
         {
             throw new ArgumentException($"The filter string exceeds the maximum allowed length of {maxFilterStringLength} characters.");
         }
 
         var predicate = FilterExpression.Build<T>(parameters, effectiveMaxComplexity, unknownFieldBehavior, allowedProperties, maxFilterValueLength, maxPropertyDepth, customOperatorProvider);
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         return predicate is not null ? source.Where(predicate) : source;
     }
 
-    // ─── Internal helpers ─────────────────────────────────────────────────────
 
     private static int GetDeepOffsetWarningThreshold(IPaginationOptions? options)
     {
@@ -654,17 +689,14 @@ public static class QueryableExtensions
         // violating readonly record struct semantics.
         // Instead, compute skip using effectivePageSize directly.
         long skipCalc = (long)(parameters.Page - 1) * effectivePageSize;
-        // Stryker disable once Equality : skipCalc cannot exactly equal int.MaxValue given constrained page sizes, so >= is equivalent to >
         if (skipCalc > int.MaxValue)
         {
-            // Stryker disable once String
             throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
         }
         skipAmount = (int)skipCalc;
 
         var threshold = GetDeepOffsetWarningThreshold(options);
 
-        // Stryker disable all : Logging and telemetry
         if (effectivePageSize < originalPageSize || (threshold > 0 && skipAmount >= threshold))
         {
             // F-008 fix: logger extraction is best-effort. The IInfrastructure<IServiceProvider> cast
@@ -682,14 +714,17 @@ public static class QueryableExtensions
                     var loggerFactory = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Microsoft.Extensions.Logging.ILoggerFactory>(serviceProvider);
                     var logger = loggerFactory?.CreateLogger(typeof(QueryableExtensions));
 
-                    if (effectivePageSize < originalPageSize)
+                    if (logger is not null)
                     {
-                        logger?.LogWarning("Pagination requested PageSize {RequestedPageSize} which exceeds the maximum allowed {MaxPageSize}. PageSize was capped.", originalPageSize, actualMaxPageSize);
-                    }
+                        if (effectivePageSize < originalPageSize)
+                        {
+                            LogPageSizeCapped(logger, originalPageSize, actualMaxPageSize, null);
+                        }
 
-                    if (threshold > 0 && skipAmount >= threshold)
-                    {
-                        logger?.LogWarning("Pagination executed a deep offset ({SkipAmount} rows skipped), which may cause performance degradation.", skipAmount);
+                        if (threshold > 0 && skipAmount >= threshold)
+                        {
+                            LogDeepOffset(logger, skipAmount, null);
+                        }
                     }
                 }
             }
@@ -699,15 +734,15 @@ public static class QueryableExtensions
                 // already enforced above; this block is diagnostic only.
             }
         }
-        // Stryker restore all
-
     }
 
-    // Stryker disable all
     /// <remarks>
-    /// <b>Important (H-008)</b>: Approximate counts (e.g., using pg_class.reltuples) are NOT transactional. 
+    /// Important (H-008): Approximate counts (e.g., using pg_class.reltuples) are NOT transactional.
     /// They return a snapshot of table statistics which may not reflect uncommitted inserts/deletes in the current transaction,
     /// or even recently committed data depending on the database's autovacuum frequency.
+    /// When the query contains filter predicates (<c>.Where(...)</c>, joins, etc.) or EF Core global query filters
+    /// (such as multi-tenant <c>HasQueryFilter</c>), this method automatically falls back to exact filtered counting
+    /// to prevent inaccurate counts and cross-tenant cardinality leakage.
     /// </remarks>
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2087", Justification = "EF Core AOT compiled model already preserves entity types.")]
     private static async Task<long> GetTotalCountAsync<T>(IQueryable<T> source, bool useApproximateCount, CancellationToken cancellationToken)
@@ -729,12 +764,14 @@ public static class QueryableExtensions
 
             logger = dbContext.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger(typeof(QueryableExtensions));
 
-            bool isNpgsql = dbContext.Database.ProviderName == NpgsqlProviderName || dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
-            bool isSqlServer = dbContext.Database.ProviderName == SqlServerProviderName || dbContext.Database.ProviderName?.Contains("SqlServer", StringComparison.OrdinalIgnoreCase) == true;
+            var providerName = dbContext.Database.ProviderName;
+            bool isNpgsql = providerName != null && providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase);
+            bool isSqlServer = providerName != null && providerName.Contains("SqlServer", StringComparison.OrdinalIgnoreCase);
+            bool isOracle = providerName != null && providerName.Contains("Oracle", StringComparison.OrdinalIgnoreCase);
 
-            if (!isNpgsql && !isSqlServer)
+            if (!isNpgsql && !isSqlServer && !isOracle)
             {
-                throw new NotSupportedException($"Approximate count is only supported on PostgreSQL and SQL Server. Current provider: {dbContext.Database.ProviderName}");
+                throw new NotSupportedException($"Approximate count is only supported on PostgreSQL, SQL Server, and Oracle. Current provider: {providerName}");
             }
 
             var entityType = dbContext.Model.FindEntityType(typeof(T));
@@ -745,22 +782,42 @@ public static class QueryableExtensions
                 return await source.LongCountAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            // Multi-tenant & predicate safety: catalog statistics (reltuples, dm_db_partition_stats, NUM_ROWS)
+            // cannot evaluate WHERE predicates or EF Core global query filters (e.g. TenantId filters).
+            // Falling back to exact filtered LongCountAsync prevents wrong counts and cross-tenant cardinality leakage.
+            bool hasGlobalQueryFilter = entityType!.GetDeclaredQueryFilters().Count > 0;
+            if (HasFilteringOrSetOperation(source.Expression) || hasGlobalQueryFilter)
+            {
+                if (logger is not null)
+                {
+                    LogApproxCountFilteredFallback(logger, typeof(T).Name, null);
+                }
+                return await source.LongCountAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             long approxCount;
             if (isNpgsql)
             {
                 var schemaName = entityType!.GetSchema() ?? "public";
                 approxCount = await PostgreSqlPaginationExtensions.GetApproximateCountAsync(dbContext, tableName, schemaName, cancellationToken).ConfigureAwait(false);
             }
-            else
+            else if (isSqlServer)
             {
                 var schemaName = entityType!.GetSchema() ?? "dbo";
                 approxCount = await SqlServerPaginationExtensions.GetApproximateCountAsync(dbContext, tableName, schemaName, cancellationToken).ConfigureAwait(false);
             }
+            else
+            {
+                var schemaName = entityType!.GetSchema();
+                approxCount = await OraclePaginationExtensions.GetOracleApproximateCountAsync(dbContext, tableName, schemaName, cancellationToken).ConfigureAwait(false);
+            }
 
             if (approxCount <= 0)
             {
-                // Stryker disable once all
-                logger?.LogWarning("Approximate count returned {Count} for '{Type}'. Statistics may be stale. Falling back to standard count.", approxCount, typeof(T).Name);
+                if (logger is not null)
+                {
+                    LogApproxCountStale(logger, approxCount, typeof(T).Name, null);
+                }
                 return await source.LongCountAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -768,13 +825,11 @@ public static class QueryableExtensions
         }
         catch (NotSupportedException ex)
         {
-            // FIX-14: Re-throw as ArgumentException instead of silently falling back to exact count.
-            // The silent fallback was misleading: callers passing useApproximateCount: true on SQLite
-            // would receive exact counts without any indication that the flag was ignored.
-            // Callers that want graceful degradation should catch ArgumentException or wrap this call.
+            // Re-throw as ArgumentException instead of silently falling back to exact count;
+            // callers passing useApproximateCount: true on unsupported providers should fail explicitly.
             throw new ArgumentException(
-                $"useApproximateCount is not supported for the current provider ({dbContext?.Database.ProviderName ?? "unknown"}). " +
-                "Approximate counts are only supported on PostgreSQL (Npgsql) and SQL Server. " +
+                $"useApproximateCount is not supported for the current provider ({dbContext!.Database.ProviderName ?? "unknown"}). " +
+                "Approximate counts are only supported on PostgreSQL (Npgsql), SQL Server, and Oracle. " +
                 "Pass useApproximateCount: false, or switch to a supported provider.",
                 nameof(useApproximateCount),
                 ex);
@@ -784,24 +839,68 @@ public static class QueryableExtensions
             // EF-2: Returning int.MaxValue for an OverflowException would cause the UI to display
             // ~2.1 billion pages for tables without PostgreSQL stats (reltuples=-1 post-CREATE,
             // pre-ANALYZE). Fall back to an exact count instead, which is always correct.
-            // Stryker disable once all
-            logger?.LogWarning(ex, "Overflow computing approximate count for '{Type}' (likely reltuples=-1 for a table without statistics). Falling back to exact count.", typeof(T).Name);
+            if (logger is not null)
+            {
+                LogApproxCountOverflow(logger, typeof(T).Name, ex);
+            }
         }
         catch (System.Data.Common.DbException ex)
         {
             // EF-4: A DbException from Npgsql may also represent a cancellation.
             // Check before retrying to avoid launching a new query on an already-cancelled token.
             cancellationToken.ThrowIfCancellationRequested();
-            // Stryker disable once all
-            logger?.LogWarning(ex, "Failed to get approximate count for '{Type}' due to a database error. Falling back to standard count.", typeof(T).Name);
+            if (logger is not null)
+            {
+                LogApproxCountDbError(logger, typeof(T).Name, ex);
+            }
         }
         catch (InvalidOperationException ex)
         {
-            // Stryker disable once all
-            logger?.LogWarning(ex, "Failed to get approximate count for '{Type}' due to an invalid operation. Falling back to standard count.", typeof(T).Name);
+            if (logger is not null)
+            {
+                LogApproxCountInvalidOp(logger, typeof(T).Name, ex);
+            }
         }
 
         return await source.LongCountAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool HasFilteringOrSetOperation(Expression expression)
+    {
+        var detector = new QueryFilterDetectorVisitor();
+        detector.Visit(expression);
+        return detector.HasFilterOrSetOperation;
+    }
+
+    private sealed class QueryFilterDetectorVisitor : ExpressionVisitor
+    {
+        public bool HasFilterOrSetOperation { get; private set; }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Method.DeclaringType == typeof(Queryable))
+            {
+                switch (node.Method.Name)
+                {
+                    case nameof(Queryable.Where):
+                    case nameof(Queryable.Distinct):
+                    case nameof(Queryable.DistinctBy):
+                    case nameof(Queryable.GroupBy):
+                    case nameof(Queryable.Join):
+                    case nameof(Queryable.GroupJoin):
+                    case nameof(Queryable.SelectMany):
+                    case nameof(Queryable.Union):
+                    case nameof(Queryable.Intersect):
+                    case nameof(Queryable.Except):
+                    case nameof(Queryable.Concat):
+                    case nameof(Queryable.Take):
+                    case nameof(Queryable.Skip):
+                        HasFilterOrSetOperation = true;
+                        return node;
+                }
+            }
+            return base.VisitMethodCall(node);
+        }
     }
 }
 

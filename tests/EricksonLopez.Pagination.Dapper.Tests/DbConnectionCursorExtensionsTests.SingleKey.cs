@@ -220,21 +220,10 @@ public partial class DbConnectionCursorExtensionsTests
     }
 
     [Fact]
-    public async Task ToCursorPagedListAsync_WithBothFirstAndLast_EvaluatesToForward()
+    public void ToCursorPagedListAsync_WithBothFirstAndLast_ThrowsArgumentException()
     {
-        using var connection = await GetConnectionAsync();
-        var parameters = new CursorPaginationParameters { First = 10, Last = 5 };
-        var sql = "SELECT * FROM Entities WHERE Id > COALESCE(@Cursor, 0) ORDER BY Id LIMIT @__Pagination_Limit__";
-
-        var pagedList = await connection.ToCursorPagedListAsync<Entity, int>(
-            sql,
-            parameters,
-            keySelector: e => e.Id);
-
-        pagedList.Should().NotBeNull();
-        pagedList.Count.Should().Be(10);
-        pagedList.HasNextPage.Should().BeTrue();
-        pagedList.HasPreviousPage.Should().BeFalse();
+        Action act = () => _ = new CursorPaginationParameters { First = 10, Last = 5 };
+        act.Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -570,5 +559,23 @@ public partial class DbConnectionCursorExtensionsTests
 
         paged.HasPreviousPage.Should().BeFalse();
         paged.Count.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task ToCursorPagedAsyncEnumerable_EarlyBreak_DisposesReaderCleanly()
+    {
+        using var connection = await DapperTestHelper.GetConnectionAsync(5);
+        var parameters = new CursorPaginationParameters { First = 5 };
+        var sql = "SELECT * FROM Entities WHERE (@Cursor IS NULL OR Id > @Cursor) ORDER BY Id LIMIT @__Pagination_Limit__";
+
+        int count = 0;
+        await foreach (var item in connection.ToCursorPagedAsyncEnumerable<Entity, int>(sql, parameters, e => e.Id))
+        {
+            item.Id.Should().Be(1);
+            count++;
+            break;
+        }
+
+        count.Should().Be(1);
     }
 }

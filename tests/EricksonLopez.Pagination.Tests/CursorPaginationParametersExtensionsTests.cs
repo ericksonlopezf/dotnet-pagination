@@ -21,6 +21,8 @@ public class CursorPaginationParametersExtensionsTests
                 throw new ArgumentException("Should not reach encoder with null or empty cursor.");
             return DecodeFunc(opaqueCursor);
         }
+        public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? opaqueCursor, System.Threading.CancellationToken cancellationToken = default)
+            => new(Decode(opaqueCursor));
     }
 
     private readonly MockCursorEncoder _encoder = new();
@@ -302,7 +304,6 @@ public class CursorPaginationParametersExtensionsTests
         p.DecodeAfter<decimal>(encoder).Should().Be(12.34567890123m);
     }
 
-#if NET6_0_OR_GREATER
     [Fact]
     public void DecodeAfter_WithDateOnly_Works()
     {
@@ -320,7 +321,6 @@ public class CursorPaginationParametersExtensionsTests
         var p = new CursorPaginationParametersBuilder().WithAfter("opaque").Build();
         p.DecodeAfter<TimeOnly>(encoder).Should().Be(time);
     }
-#endif
 
     [Fact]
     public void DecodeAfterReference_WithEmptyCursor_ReturnsNull()

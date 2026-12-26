@@ -17,6 +17,6 @@ We decided to natively implement and heavily promote Keyset Pagination within th
 Furthermore, we implemented the "count-less" offset pagination strategy by fetching `PageSize + 1` elements to evaluate `HasNextPage`, actively discouraging the use of `CountAsync` in high-volume endpoints.
 
 ## Consequences
-- **Positive:** The library enables enterprise-grade performance scaling out-of-the-box.
+- **Positive:** The library enables predictable $O(\log N)$ keyset scaling out-of-the-box.
 - **Positive:** Developers are guided towards better architectural practices (avoiding `COUNT(*)`).
 - **Negative:** Implementing Keyset Pagination requires the client to handle state (the last cursor) across requests, increasing frontend complexity compared to stateless offset pagination.

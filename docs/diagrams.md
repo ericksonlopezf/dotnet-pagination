@@ -1,4 +1,4 @@
-# Architecture Diagrams — EricksonLopez.Pagination
+﻿# Architecture Diagrams — EricksonLopez.Pagination
 
 > Updated with complete diagrams for all library layers.
 > For narrative description, see [architecture.md](architecture.md) and [functional-map.md](functional-map.md).
@@ -198,11 +198,11 @@ flowchart TD
     I -- "~=" --> K["string.Contains()"]
     I -- "^=" --> L["string.StartsWith()"]
     I -- "$=" --> M["string.EndsWith()"]
-    J --> N["Expression<Func<T,bool>> combined via AndAlso/OrElse"]
+    J --> N["Expression<Func&lt;T,bool&gt;> combined via AndAlso/OrElse"]
     K --> N
     L --> N
     M --> N
-    N --> O["IQueryable<T>.Where(expression) → SQL WHERE"]
+    N --> O["IQueryable&lt;T&gt;.Where(expression) → SQL WHERE"]
 ```
 
 ---
@@ -257,8 +257,10 @@ graph TD
     Cosmos["EricksonLopez.Pagination.Cosmos"]
     Grpc["EricksonLopez.Pagination.Grpc"]
     Blazor["EricksonLopez.Pagination.Blazor"]
-    Analyzers["EricksonLopez.Pagination.Analyzers\n(PAG001-PAG007)"]
-    SrcGen["EricksonLopez.Pagination.SourceGenerators"]
+    Analyzers["EricksonLopez.Pagination.Analyzers\n(PAG002-PAG008)"]
+    SrcGen["EricksonLopez.Pagination.SourceGenerators\n(PAG001)"]
+    Relay["EricksonLopez.Pagination.Relay"]
+    OpenApi["EricksonLopez.Pagination.OpenApi"]
 
     Core --> Abstractions
     EFCore --> Core
@@ -269,13 +271,14 @@ graph TD
     Cosmos --> Core
     Grpc --> Abstractions
     Blazor --> Abstractions
+    Relay --> Abstractions
+    OpenApi --> Abstractions
     Analyzers -.->|"Roslyn Analyzer\n(compile-time only)"| Core
     SrcGen -.->|"Roslyn Source Generator\n(compile-time only)"| Core
 ```
 
 > [!NOTE]
-> `Grpc` and `Blazor` reference only `Abstractions` (not `Core`), keeping their dependency footprint minimal.
-> `OpenApi` depends on `Core` (not `AspNetCore`). `SourceGenerators` and `Analyzers` are compile-time only.
+> `Grpc`, `Blazor`, `Relay`, `OpenApi`, `Redis`, and `Result` reference only `Abstractions` (not `Core`), keeping their dependency footprint minimal (`ICursorEncoder` lives in `Abstractions`). `SourceGenerators` and `Analyzers` are compile-time only (`netstandard2.0`).
 
 ---
 
@@ -344,6 +347,6 @@ flowchart TD
     Handler --> Log["PaginationLogEvents / PaginationMetrics"]
     Handler --> ProblemDetails["RFC 7807 ProblemDetails JSON\nHTTP 400 Bad Request\n(or 410 Gone / 409 Conflict)"]
     ProblemDetails --> ReturnClient["Returned to Client"]
-    Query --> SuccessResponse["HTTP 200 OK + PagedResponse<T> / ETag"]
+    Query --> SuccessResponse["HTTP 200 OK + PagedResponse&lt;T&gt; / ETag"]
 ```
 

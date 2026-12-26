@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Pagination.Abstractions</AssemblyName>
     <RootNamespace>EricksonLopez.Pagination.Abstractions</RootNamespace>
     <IsPackable>true</IsPackable>
     <PackageId>EricksonLopez.Pagination.Abstractions</PackageId>
     <Description>Standard pagination primitives and parameters interfaces.</Description>
     <Nullable>enable</Nullable>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
     <PackageTags>$(CommonPackageTags);abstractions;contracts;interfaces;keyset-pagination;cursor-pagination;paged-list;native-aot;trimming</PackageTags>
@@ -25,7 +25,7 @@
     <InternalsVisibleTo Include="EricksonLopez.Pagination.EntityFrameworkCore.Tests" />
     <InternalsVisibleTo Include="EricksonLopez.Pagination.LinqToDB.Tests" />
     <InternalsVisibleTo Include="EricksonLopez.Pagination.MongoDB.Tests" />
-    <InternalsVisibleTo Include="EricksonLopez.Pagination.AotTest" />
+    <InternalsVisibleTo Include="EricksonLopez.Pagination.AotSmokeTest" />
   </ItemGroup>
 </Project>
 

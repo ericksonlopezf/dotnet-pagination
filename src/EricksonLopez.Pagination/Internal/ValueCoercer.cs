@@ -2,25 +2,19 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using EricksonLopez.Pagination.Abstractions;
 
 namespace EricksonLopez.Pagination.Internal;
 
 /// <summary>
-/// Provides centralized type coercion logic to prevent bugs and duplications across providers.
+/// Provides centralized, culture-invariant type coercion logic.
 /// </summary>
-/// <remarks>
-/// Note: Types in the <c>EricksonLopez.Pagination.Internal</c> namespace are not part of the public API 
-/// and may change in any minor version. Do not use them directly.
-/// </remarks>
 internal static class ValueCoercer
 {
     /// <summary>
-    /// Attempts to coerce a string value into the target type safely, without swallowing critical exceptions.
+    /// Attempts to coerce a string value into the target type safely using <see cref="CultureInfo.InvariantCulture"/>.
     /// </summary>
     public static bool TryCoerce(string value, Type targetType, [NotNullWhen(true)] out object? result)
     {
-        // Stryker disable all : Fast path optimizations, fallback behaves identically for basic valid inputs.
         if (targetType == typeof(string))
         {
             result = value;
@@ -31,7 +25,8 @@ internal static class ValueCoercer
 
         if (targetType.IsEnum)
         {
-            if (Enum.TryParse(targetType, value, true, out var enumResult))
+            if (Enum.TryParse(targetType, value, ignoreCase: true, out var enumResult) &&
+                IsValidEnumValue(targetType, enumResult))
             {
                 result = enumResult;
                 return true;
@@ -57,12 +52,12 @@ internal static class ValueCoercer
                 result = longResult;
                 return true;
             }
-            if (targetType == typeof(double) && double.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var doubleResult))
+            if (targetType == typeof(double) && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var doubleResult))
             {
                 result = doubleResult;
                 return true;
             }
-            if (targetType == typeof(float) && float.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var floatResult))
+            if (targetType == typeof(float) && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var floatResult))
             {
                 result = floatResult;
                 return true;
@@ -72,7 +67,6 @@ internal static class ValueCoercer
                 result = decimalResult;
                 return true;
             }
-            // Stryker restore all
             if (targetType == typeof(Guid) && Guid.TryParse(value, out var guidResult))
             {
                 result = guidResult;
@@ -91,6 +85,11 @@ internal static class ValueCoercer
             if (targetType == typeof(DateOnly) && DateOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var doResult))
             {
                 result = doResult;
+                return true;
+            }
+            if (targetType == typeof(TimeOnly) && TimeOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var toResult))
+            {
+                result = toResult;
                 return true;
             }
             if (targetType == typeof(TimeSpan) && TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var tsResult))
@@ -113,8 +112,32 @@ internal static class ValueCoercer
         result = null;
         return false;
     }
+
+    internal static bool IsValidEnumValue(Type enumType, object value)
+    {
+        if (!enumType.IsDefined(typeof(FlagsAttribute), inherit: false))
+        {
+            return Enum.IsDefined(enumType, value);
+        }
+
+        ulong allBits = 0;
+        foreach (var defined in Enum.GetValuesAsUnderlyingType(enumType))
+        {
+            allBits |= ConvertEnumToUInt64(enumType, defined);
+        }
+
+        ulong targetBits = ConvertEnumToUInt64(enumType, value);
+        return (targetBits & ~allBits) == 0;
+    }
+
+    private static ulong ConvertEnumToUInt64(Type enumType, object value)
+    {
+        var underlying = Enum.GetUnderlyingType(enumType);
+        if (underlying == typeof(sbyte) || underlying == typeof(short) || underlying == typeof(int) || underlying == typeof(long))
+        {
+            return unchecked((ulong)Convert.ToInt64(value, CultureInfo.InvariantCulture));
+        }
+
+        return Convert.ToUInt64(value, CultureInfo.InvariantCulture);
+    }
 }
-
-
-
-

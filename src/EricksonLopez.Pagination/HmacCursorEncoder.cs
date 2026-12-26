@@ -1,9 +1,14 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using EricksonLopez.Pagination.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace EricksonLopez.Pagination;
 
@@ -12,34 +17,52 @@ namespace EricksonLopez.Pagination;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>DI Lifetime:</b> When registered as a Singleton in Dependency Injection, 
-/// the DI container will automatically manage its lifetime and safely call <see cref="Dispose()"/> during shutdown.
+/// DI Lifetime: When registered as a Singleton in dependency injection,
+/// the container automatically manages its lifetime and invokes <see cref="Dispose()"/> during shutdown.
 /// </para>
 /// </remarks>
-
 public sealed class HmacCursorEncoder : ICursorEncoder, IDisposable
 {
-    private byte[]? _key;
+    private const byte FrameVersion = 0x03;
+    private const byte FlagHasExpiry = 0x01;
+    private const byte FlagHasTenant = 0x02;
+    private const byte FlagHasNonce = 0x04;
+    private const byte AllowedFlagsMask = FlagHasExpiry | FlagHasTenant | FlagHasNonce;
 
-    // 0 = not disposed, 1 = disposed. Using int instead of bool to enable Interlocked operations.
-    private int _disposed;
+    private const int DisposedFlag = unchecked((int)0x8000_0000);
+    private const int MaxCursorInputLength = 8192;
+    private const string TamperedErrorReason = "tampered";
+    private const string UnrecognizedCursorMessage = "The cursor format is unrecognized or has been tampered with.";
+
+    private static readonly long MinUnixTimeSeconds = DateTimeOffset.MinValue.ToUnixTimeSeconds();
+    private static readonly long MaxUnixTimeSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private byte[]? _key;
+    private int _state;
+
     private readonly ICursorEncoder _innerEncoder;
     private readonly TimeSpan? _ttl;
     private readonly TimeSpan _clockSkewTolerance;
     private readonly ICursorReplayStore? _replayStore;
     private readonly TimeSpan _nonceTtl;
-    private readonly Microsoft.Extensions.Logging.ILogger? _logger;
+    private readonly ILogger? _logger;
     private readonly Func<string?>? _tenantContextProvider;
-    private const string TamperedErrorReason = "tampered";
-    private const string UnrecognizedCursorMessage = "The cursor format is unrecognized or has been tampered with.";
+
+    /// <summary>
+    /// Gets a value indicating whether this instance uses the built-in development fallback key.
+    /// </summary>
+    public bool IsDevelopmentDefault { get; }
 
     /// <summary>
     /// Gets a fallback HMAC encoder instance configured with a development key.
+    /// This instance is immune to <see cref="Dispose()"/> and MUST NOT be used in production.
     /// </summary>
-    public static HmacCursorEncoder DevelopmentDefault { get; } = new HmacCursorEncoder("EricksonLopez.Pagination.DevelopmentKey.Fallback.DoNotUseInProduction");
+    public static HmacCursorEncoder DevelopmentDefault { get; } =
+        new HmacCursorEncoder("EricksonLopez.Pagination.DevelopmentKey.Fallback.DoNotUseInProduction", isDevelopmentDefault: true);
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="HmacCursorEncoder"/> class with the specified secret key and optional security settings.
+    /// Initializes a new instance of the <see cref="HmacCursorEncoder"/> class with the specified UTF-8 string secret key and optional security settings.
     /// </summary>
     /// <param name="secretKey">The secret key used for HMAC-SHA256 signing. Must be at least 32 bytes after UTF-8 encoding.</param>
     /// <param name="innerEncoder">The underlying encoder used to format the signed payload. Defaults to <see cref="Base64CursorEncoder.Default"/>.</param>
@@ -48,23 +71,115 @@ public sealed class HmacCursorEncoder : ICursorEncoder, IDisposable
     /// <param name="replayStore">An optional replay store for single-use cursor validation.</param>
     /// <param name="logger">An optional logger for cursor security and expiration events.</param>
     /// <param name="tenantContextProvider">An optional provider for current tenant context to scope cursors to tenants.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="secretKey"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="secretKey"/> is shorter than 32 bytes after UTF-8 encoding</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="secretKey"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="secretKey"/> is shorter than 32 bytes after UTF-8 encoding.</exception>
     public HmacCursorEncoder(
         string secretKey,
         ICursorEncoder? innerEncoder = null,
         TimeSpan? timeToLive = null,
         TimeSpan? clockSkewTolerance = null,
         ICursorReplayStore? replayStore = null,
-        Microsoft.Extensions.Logging.ILogger? logger = null,
+        ILogger? logger = null,
         Func<string?>? tenantContextProvider = null)
+        : this(
+            GetValidatedUtf8Key(secretKey),
+            innerEncoder,
+            timeToLive,
+            clockSkewTolerance,
+            replayStore,
+            logger,
+            tenantContextProvider,
+            isDevelopmentDefault: false)
     {
-        ArgumentNullException.ThrowIfNull(secretKey);
+    }
 
-        _key = Encoding.UTF8.GetBytes(secretKey);
-        if (_key.Length < 32)
-            throw new ArgumentException("Secret key must be at least 32 bytes (256 bits) long after UTF-8 encoding for secure HMAC signing.", nameof(secretKey));
+    /// <summary>
+    /// Initializes a new instance of the <see cref="HmacCursorEncoder"/> class with the specified raw byte array secret key.
+    /// </summary>
+    /// <param name="secretKey">The secret key bytes used for HMAC-SHA256 signing. Must be at least 32 bytes (256 bits). A defensive copy is retained.</param>
+    /// <param name="innerEncoder">The underlying encoder used to format the signed payload. Defaults to <see cref="Base64CursorEncoder.Default"/>.</param>
+    /// <param name="timeToLive">An optional time-to-live duration for cursor expiration.</param>
+    /// <param name="clockSkewTolerance">An optional tolerance for clock skew in distributed environments. Defaults to 30 seconds.</param>
+    /// <param name="replayStore">An optional replay store for single-use cursor validation.</param>
+    /// <param name="logger">An optional logger for cursor security and expiration events.</param>
+    /// <param name="tenantContextProvider">An optional provider for current tenant context to scope cursors to tenants.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="secretKey"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="secretKey"/> is shorter than 32 bytes.</exception>
+    public HmacCursorEncoder(
+        byte[] secretKey,
+        ICursorEncoder? innerEncoder = null,
+        TimeSpan? timeToLive = null,
+        TimeSpan? clockSkewTolerance = null,
+        ICursorReplayStore? replayStore = null,
+        ILogger? logger = null,
+        Func<string?>? tenantContextProvider = null)
+        : this(
+            CloneValidatedByteArrayKey(secretKey),
+            innerEncoder,
+            timeToLive,
+            clockSkewTolerance,
+            replayStore,
+            logger,
+            tenantContextProvider,
+            isDevelopmentDefault: false)
+    {
+    }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="HmacCursorEncoder"/> class with the specified read-only byte span secret key.
+    /// </summary>
+    /// <param name="secretKey">The secret key bytes used for HMAC-SHA256 signing. Must be at least 32 bytes (256 bits). A defensive copy is retained.</param>
+    /// <param name="innerEncoder">The underlying encoder used to format the signed payload. Defaults to <see cref="Base64CursorEncoder.Default"/>.</param>
+    /// <param name="timeToLive">An optional time-to-live duration for cursor expiration.</param>
+    /// <param name="clockSkewTolerance">An optional tolerance for clock skew in distributed environments. Defaults to 30 seconds.</param>
+    /// <param name="replayStore">An optional replay store for single-use cursor validation.</param>
+    /// <param name="logger">An optional logger for cursor security and expiration events.</param>
+    /// <param name="tenantContextProvider">An optional provider for current tenant context to scope cursors to tenants.</param>
+    /// <exception cref="ArgumentException"><paramref name="secretKey"/> is shorter than 32 bytes.</exception>
+    public HmacCursorEncoder(
+        ReadOnlySpan<byte> secretKey,
+        ICursorEncoder? innerEncoder = null,
+        TimeSpan? timeToLive = null,
+        TimeSpan? clockSkewTolerance = null,
+        ICursorReplayStore? replayStore = null,
+        ILogger? logger = null,
+        Func<string?>? tenantContextProvider = null)
+        : this(
+            ValidateSpanKey(secretKey),
+            innerEncoder,
+            timeToLive,
+            clockSkewTolerance,
+            replayStore,
+            logger,
+            tenantContextProvider,
+            isDevelopmentDefault: false)
+    {
+    }
+
+    private HmacCursorEncoder(string secretKey, bool isDevelopmentDefault)
+        : this(
+            GetValidatedUtf8Key(secretKey),
+            innerEncoder: null,
+            timeToLive: null,
+            clockSkewTolerance: null,
+            replayStore: null,
+            logger: null,
+            tenantContextProvider: null,
+            isDevelopmentDefault: isDevelopmentDefault)
+    {
+    }
+
+    private HmacCursorEncoder(
+        byte[] key,
+        ICursorEncoder? innerEncoder,
+        TimeSpan? timeToLive,
+        TimeSpan? clockSkewTolerance,
+        ICursorReplayStore? replayStore,
+        ILogger? logger,
+        Func<string?>? tenantContextProvider,
+        bool isDevelopmentDefault)
+    {
+        _key = key;
         _innerEncoder = innerEncoder ?? Base64CursorEncoder.Default;
         _ttl = timeToLive;
         _clockSkewTolerance = clockSkewTolerance ?? TimeSpan.FromSeconds(30);
@@ -72,460 +187,495 @@ public sealed class HmacCursorEncoder : ICursorEncoder, IDisposable
         _nonceTtl = timeToLive ?? TimeSpan.FromHours(1);
         _logger = logger;
         _tenantContextProvider = tenantContextProvider;
+        IsDevelopmentDefault = isDevelopmentDefault;
+    }
+
+    private static byte[] GetValidatedUtf8Key(string secretKey)
+    {
+        ArgumentNullException.ThrowIfNull(secretKey);
+        var keyBytes = Encoding.UTF8.GetBytes(secretKey);
+        if (keyBytes.Length < 32)
+        {
+            CryptographicOperations.ZeroMemory(keyBytes);
+            throw new ArgumentException("Secret key must be at least 32 bytes (256 bits) long after UTF-8 encoding for secure HMAC signing.", nameof(secretKey));
+        }
+        return keyBytes;
+    }
+
+    private static byte[] CloneValidatedByteArrayKey(byte[] secretKey)
+    {
+        ArgumentNullException.ThrowIfNull(secretKey);
+        if (secretKey.Length < 32)
+        {
+            throw new ArgumentException("Secret key must be at least 32 bytes (256 bits) long for secure HMAC signing.", nameof(secretKey));
+        }
+        return (byte[])secretKey.Clone();
+    }
+
+    private static byte[] ValidateSpanKey(ReadOnlySpan<byte> secretKey)
+    {
+        if (secretKey.Length < 32)
+        {
+            throw new ArgumentException("Secret key must be at least 32 bytes (256 bits) long for secure HMAC signing.", nameof(secretKey));
+        }
+        return secretKey.ToArray();
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ObjectDisposedException">The encoder has been disposed</exception>
+    /// <exception cref="ObjectDisposedException">The encoder has been disposed.</exception>
     public string? Encode(string? rawCursor)
     {
-        var key = Volatile.Read(ref _key);
-        // Stryker disable once all : Disposed state check
-        ObjectDisposedException.ThrowIf(_disposed == 1 || key is null, this);
+        EnsureNotDisposed();
         if (string.IsNullOrWhiteSpace(rawCursor)) return rawCursor;
 
-        string tenantPrefix = string.Empty;
         var tenant = _tenantContextProvider?.Invoke();
-        if (!string.IsNullOrEmpty(tenant))
+        bool hasTenant = !string.IsNullOrEmpty(tenant);
+        bool hasExpiry = _ttl.HasValue;
+        bool hasNonce = _replayStore is not null;
+
+        byte flags = 0;
+        if (hasExpiry) flags |= FlagHasExpiry;
+        if (hasTenant) flags |= FlagHasTenant;
+        if (hasNonce) flags |= FlagHasNonce;
+
+        int tenantMaxBytes = hasTenant ? Encoding.UTF8.GetMaxByteCount(tenant!.Length) : 0;
+        int cursorMaxBytes = Encoding.UTF8.GetMaxByteCount(rawCursor.Length);
+        int maxFrameBytes = 2 + (hasExpiry ? 8 : 0) + (hasTenant ? 4 + tenantMaxBytes : 0) + (hasNonce ? 16 : 0) + 4 + cursorMaxBytes;
+
+        byte[]? rentedFrame = null;
+        Span<byte> frameBuffer = maxFrameBytes <= 1024
+            ? stackalloc byte[maxFrameBytes]
+            : (rentedFrame = ArrayPool<byte>.Shared.Rent(maxFrameBytes));
+
+        try
         {
-            tenantPrefix = $"CTX:{Uri.EscapeDataString(tenant)}:";
+            int offset = 0;
+            frameBuffer[offset++] = FrameVersion;
+            frameBuffer[offset++] = flags;
+
+            if (hasExpiry)
+            {
+                long expiresAt = DateTimeOffset.UtcNow.Add(_ttl!.Value).ToUnixTimeSeconds();
+                BinaryPrimitives.WriteInt64LittleEndian(frameBuffer.Slice(offset, 8), expiresAt);
+                offset += 8;
+            }
+
+            if (hasTenant)
+            {
+                int tenantLenOffset = offset;
+                offset += 4;
+                int tenantBytesWritten = Encoding.UTF8.GetBytes(tenant!, frameBuffer.Slice(offset));
+                BinaryPrimitives.WriteInt32LittleEndian(frameBuffer.Slice(tenantLenOffset, 4), tenantBytesWritten);
+                offset += tenantBytesWritten;
+            }
+
+            if (hasNonce)
+            {
+                Guid.NewGuid().TryWriteBytes(frameBuffer.Slice(offset, 16));
+                offset += 16;
+            }
+
+            int cursorLenOffset = offset;
+            offset += 4;
+            int cursorBytesWritten = Encoding.UTF8.GetBytes(rawCursor, frameBuffer.Slice(offset));
+            BinaryPrimitives.WriteInt32LittleEndian(frameBuffer.Slice(cursorLenOffset, 4), cursorBytesWritten);
+            offset += cursorBytesWritten;
+
+            var actualFrame = frameBuffer.Slice(0, offset);
+
+            Span<byte> hash = stackalloc byte[32];
+            SignFrameBytes(actualFrame, hash);
+
+            var frameBase64Url = EncodeBase64Url(actualFrame);
+            var tagBase64Url = EncodeBase64Url(hash);
+            var payload = $"{frameBase64Url}.{tagBase64Url}";
+
+            return _innerEncoder.Encode(payload);
         }
-
-        string noncePrefix = _replayStore != null ? $"R{Guid.NewGuid():N}:" : string.Empty;
-
-        string contentToSign;
-        if (_ttl.HasValue)
+        finally
         {
-            long expiresAt = DateTimeOffset.UtcNow.Add(_ttl.Value).ToUnixTimeSeconds();
-            contentToSign = $"T{expiresAt}:{tenantPrefix}{noncePrefix}{rawCursor}";
+            if (rentedFrame is not null)
+            {
+                CryptographicOperations.ZeroMemory(rentedFrame.AsSpan(0, maxFrameBytes));
+                ArrayPool<byte>.Shared.Return(rentedFrame);
+            }
+            else
+            {
+                CryptographicOperations.ZeroMemory(frameBuffer);
+            }
         }
-        else if (_replayStore != null)
-        {
-            contentToSign = $"{tenantPrefix}{noncePrefix}{rawCursor}";
-        }
-        else
-        {
-            contentToSign = $"N:{tenantPrefix}{rawCursor}";
-        }
-
-        Span<byte> hash = stackalloc byte[32];
-        SignToSpan(contentToSign.AsSpan(), hash, key);
-
-#if NET9_0_OR_GREATER
-        var base64UrlHash = System.Buffers.Text.Base64Url.EncodeToString(hash);
-#else
-        var base64UrlHash = Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-#endif
-        var payload = $"{contentToSign}.{base64UrlHash}";
-
-        return _innerEncoder.Encode(payload);
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ObjectDisposedException">The encoder has been disposed</exception>
-    /// <exception cref="InvalidPaginationCursorException">The cursor signature is invalid, missing a nonce, or tampering was detected</exception>
-    /// <exception cref="ExpiredPaginationCursorException">The cursor has expired according to its time-to-live</exception>
-    /// <exception cref="ReplayedPaginationCursorException">The cursor has already been consumed and replay was detected</exception>
+    /// <exception cref="ObjectDisposedException">The encoder has been disposed.</exception>
+    /// <exception cref="InvalidPaginationCursorException">The cursor signature is invalid, missing a nonce, or tampering was detected.</exception>
+    /// <exception cref="ExpiredPaginationCursorException">The cursor has expired according to its time-to-live.</exception>
+    /// <exception cref="ReplayedPaginationCursorException">The cursor has already been consumed and replay was detected.</exception>
     public string? Decode(string? opaqueCursor)
     {
-        var key = Volatile.Read(ref _key);
-        // Stryker disable once all : Disposed state check
-        ObjectDisposedException.ThrowIf(_disposed == 1 || key is null, this);
+        EnsureNotDisposed();
         if (string.IsNullOrWhiteSpace(opaqueCursor)) return opaqueCursor;
 
-        // CURSOR-006 / ATTACK-RT-003 fix: reject cursors that exceed the maximum allowed length
-        // to prevent DoS via enormous inputs that would allocate gigantic ArrayPool buffers and
-        // spend significant CPU time computing HMAC over megabytes of attacker-controlled data.
-        const int MaxCursorInputLength = 8192;
-        if (opaqueCursor.Length > MaxCursorInputLength)
-        {
-            // Stryker disable once all : Length violation telemetry and exception
-            PaginationMetrics.RecordCursorError(TamperedErrorReason);
-            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-            throw new InvalidPaginationCursorException(
-                $"The cursor exceeds the maximum allowed length of {MaxCursorInputLength} characters.",
-                opaqueCursor);
-        }
+        ValidateInputLength(opaqueCursor);
 
         var payload = _innerEncoder.Decode(opaqueCursor);
+        if (payload is null) return null;
 
-        if (payload == null) return null;
+        var rawCursor = VerifyAndParsePayload(payload, opaqueCursor, out var extractedNonce);
 
-        var dotIndex = payload.LastIndexOf('.');
-        // Stryker disable once Equality : dotIndex boundary check
-        if (dotIndex < 0)
+        if (_replayStore is not null && !_replayStore.TryAcquireNonce(extractedNonce!, _nonceTtl))
         {
-            // Stryker disable once all : Structured logging events
-            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-            // Stryker disable once all : Exception message text
-
-            throw new InvalidPaginationCursorException("The cursor is not signed correctly.", opaqueCursor);
+            PaginationMetrics.RecordCursorError("replayed");
+            PaginationLogEvents.LogCursorReplayed(_logger, opaqueCursor, extractedNonce);
+            throw new ReplayedPaginationCursorException("The pagination cursor has already been consumed (replay attack detected).", opaqueCursor, extractedNonce);
         }
 
-        var contentToSignStr = payload[..dotIndex];
-        var contentToSignSpan = payload.AsSpan(0, dotIndex);
+        return rawCursor;
+    }
 
-        Span<byte> expectedHmacBytes = stackalloc byte[32]; // SHA256 is 32 bytes
-        SignToSpan(contentToSignSpan, expectedHmacBytes, key);
+    /// <inheritdoc/>
+    /// <exception cref="ObjectDisposedException">The encoder has been disposed.</exception>
+    /// <exception cref="InvalidPaginationCursorException">The cursor signature is invalid, missing a nonce, or tampering was detected.</exception>
+    /// <exception cref="ExpiredPaginationCursorException">The cursor has expired according to its time-to-live.</exception>
+    /// <exception cref="ReplayedPaginationCursorException">The cursor has already been consumed and replay was detected.</exception>
+    public async ValueTask<string?> DecodeAsync(string? opaqueCursor, CancellationToken cancellationToken = default)
+    {
+        EnsureNotDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var providedHmacStr = payload.AsSpan(dotIndex + 1);
+        if (string.IsNullOrWhiteSpace(opaqueCursor)) return opaqueCursor;
 
-#if NET9_0_OR_GREATER
-        Span<byte> providedHmacBytes = stackalloc byte[32];
-        var opStatus = System.Buffers.Text.Base64Url.DecodeFromChars(providedHmacStr, providedHmacBytes, out _, out var bytesWritten);
-        // Stryker disable once all : Low-level base64 decode buffer status verification
-        bool isValidSignatureFormat = opStatus == System.Buffers.OperationStatus.Done && bytesWritten == 32;
-#else
-        Span<char> base64Chars = stackalloc char[48];
-        providedHmacStr.CopyTo(base64Chars);
-        var base64Length = providedHmacStr.Length;
+        ValidateInputLength(opaqueCursor);
 
-        for (int i = 0; i < base64Length; i++)
+        var payload = await _innerEncoder.DecodeAsync(opaqueCursor, cancellationToken).ConfigureAwait(false);
+        if (payload is null) return null;
+
+        var rawCursor = VerifyAndParsePayload(payload, opaqueCursor, out var extractedNonce);
+
+        if (_replayStore is not null)
         {
-            if (base64Chars[i] == '-') base64Chars[i] = '+';
-            else if (base64Chars[i] == '_') base64Chars[i] = '/';
-        }
-
-        int padding = 4 - (base64Length % 4);
-        if (padding < 4)
-        {
-            for (int i = 0; i < padding; i++) base64Chars[base64Length + i] = '=';
-            base64Length += padding;
-        }
-
-        Span<byte> providedHmacBytes = stackalloc byte[32];
-        bool isValidSignatureFormat = Convert.TryFromBase64Chars(base64Chars[..base64Length], providedHmacBytes, out var bytesWritten) && bytesWritten == 32;
-#endif
-
-        var contentMatches = CryptographicOperations.FixedTimeEquals(providedHmacBytes, expectedHmacBytes);
-
-        if (!isValidSignatureFormat || !contentMatches)
-        {
-            // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-            PaginationMetrics.RecordCursorError(TamperedErrorReason);
-            // Stryker disable once all : Structured logging events
-            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-            // Stryker disable once all : Exception message text
-
-            throw new InvalidPaginationCursorException("The cursor signature is invalid. Tampering detected.", opaqueCursor);
-        }
-
-        // Stryker disable once all : CS0165 variable initialization
-        string rawCursorStr = string.Empty;
-        string? extractedNonce = null;
-        string? extractedTenant = null;
-
-        if (contentToSignStr.StartsWith("N:", StringComparison.Ordinal))
-        {
-            var remaining = contentToSignStr.Substring(2);
-            if (remaining.StartsWith("CTX:", StringComparison.Ordinal))
+            bool acquired = await _replayStore.TryAcquireNonceAsync(extractedNonce!, _nonceTtl, cancellationToken).ConfigureAwait(false);
+            if (!acquired)
             {
-                var nextColon = remaining.IndexOf(':', 4);
-                // Stryker disable once Equality : Boundary check for empty tenant
-                if (nextColon > 4)
-                {
-                    extractedTenant = Uri.UnescapeDataString(remaining.Substring(4, nextColon - 4));
-                    rawCursorStr = remaining.Substring(nextColon + 1);
-                }
-                else
-                {
-                    // Stryker disable once all : Tampered error telemetry and exception
-                    PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                    PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                    throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-                }
-            }
-            else
-            {
-                rawCursorStr = remaining;
-            }
-        }
-        else if (contentToSignStr.StartsWith("CTX:", StringComparison.Ordinal))
-        {
-            var nextColon = contentToSignStr.IndexOf(':', 4);
-            // Stryker disable once Equality : Boundary check for empty tenant
-            if (nextColon > 4)
-            {
-                extractedTenant = Uri.UnescapeDataString(contentToSignStr.Substring(4, nextColon - 4));
-                var remaining = contentToSignStr.Substring(nextColon + 1);
-                // Stryker disable once all : Nonce prefix check in replay-protected tenant cursor
-                if (remaining.StartsWith("R", StringComparison.Ordinal))
-                {
-                    var nonceColon = remaining.IndexOf(':');
-                    // Stryker disable once Equality, Arithmetic : Nonce colon boundary check
-                    if (nonceColon > 1)
-                    {
-                        extractedNonce = remaining.Substring(1, nonceColon - 1);
-                        rawCursorStr = remaining.Substring(nonceColon + 1);
-                    }
-                    else
-                    {
-                        // Stryker disable once all : Tampered error telemetry and exception
-                        PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                        PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                        throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-                    }
-                }
-                else
-                {
-                    // Stryker disable once all : Fallback for non-nonce tenant content
-                    rawCursorStr = remaining;
-                }
-            }
-            else
-            {
-                // Stryker disable once all : Tampered error telemetry and exception
-                PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-            }
-        }
-        else if (contentToSignStr.StartsWith("R", StringComparison.Ordinal))
-        {
-            var colonIndex = contentToSignStr.IndexOf(':');
-            if (colonIndex > 1)
-            {
-                extractedNonce = contentToSignStr.Substring(1, colonIndex - 1);
-                rawCursorStr = contentToSignStr.Substring(colonIndex + 1);
-            }
-            else
-            {
-                // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-                PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                // Stryker disable once all : Structured logging events
-                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                // Stryker disable once all : Exception message text
-
-                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-            }
-        }
-        else if (contentToSignStr.StartsWith("T", StringComparison.Ordinal))
-        {
-            var colonIndex = contentToSignStr.IndexOf(':');
-            // Stryker disable once Equality : colonIndex == 1 empty ttl string optimization
-            if (colonIndex > 1)
-            {
-                var ttlStr = contentToSignStr.Substring(1, colonIndex - 1);
-                if (long.TryParse(ttlStr, out long expiresAt))
-                {
-                    // Stryker disable once Equality : Clock skew equality boundary condition
-                    if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > expiresAt + (long)_clockSkewTolerance.TotalSeconds)
-                    {
-                        var exp = DateTimeOffset.FromUnixTimeSeconds(expiresAt);
-                        // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-                        PaginationMetrics.RecordCursorError("expired");
-                        // Stryker disable once all : Structured logging events
-                        PaginationLogEvents.LogCursorExpired(_logger, opaqueCursor, exp);
-                        throw new EricksonLopez.Pagination.Abstractions.ExpiredPaginationCursorException(
-                            opaqueCursor,
-                            exp);
-                    }
-
-                    var remaining = contentToSignStr.Substring(colonIndex + 1);
-                    if (remaining.StartsWith("CTX:", StringComparison.Ordinal))
-                    {
-                        var nextColon = remaining.IndexOf(':', 4);
-                        if (nextColon > 4)
-                        {
-                            extractedTenant = Uri.UnescapeDataString(remaining.Substring(4, nextColon - 4));
-                            remaining = remaining.Substring(nextColon + 1);
-                        }
-                        else
-                        {
-                            // Stryker disable once all : Tampered error telemetry and exception
-                            PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-                        }
-                    }
-
-                    if (remaining.StartsWith("R", StringComparison.Ordinal))
-                    {
-                        var nonceColon = remaining.IndexOf(':');
-                        if (nonceColon > 1)
-                        {
-                            extractedNonce = remaining.Substring(1, nonceColon - 1);
-                            rawCursorStr = remaining.Substring(nonceColon + 1);
-                        }
-                        else
-                        {
-                            // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-                            PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                            // Stryker disable once all : Structured logging events
-                            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                            // Stryker disable once all : Exception message text
-
-                            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-                        }
-                    }
-                    else
-                    {
-                        rawCursorStr = remaining;
-                    }
-                }
-                else
-                {
-                    // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-                    PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                    // Stryker disable once all : Structured logging events
-                    PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                    // Stryker disable once all : Exception message text
-
-                    throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-                }
-            }
-            else
-            {
-                // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-                PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                // Stryker disable once all : Structured logging events
-                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                // Stryker disable once all : Exception message text
-
-                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-            }
-        }
-        else
-        {
-            // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-            PaginationMetrics.RecordCursorError(TamperedErrorReason);
-            // Stryker disable once all : Structured logging events
-            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-            // Stryker disable once all : Exception message text
-
-            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
-        }
-
-        var currentTenant = _tenantContextProvider?.Invoke();
-        if (!string.IsNullOrEmpty(currentTenant))
-        {
-            if (string.IsNullOrEmpty(extractedTenant))
-            {
-                // Stryker disable once all : Telemetry and exception for tenant mismatch
-                PaginationMetrics.RecordCursorError("tenant_mismatch");
-                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                throw new InvalidPaginationCursorException(
-                    "The cursor is missing required tenant context.", // CURSOR-007: tenant name sanitized
-                    opaqueCursor);
-            }
-
-            if (!string.Equals(extractedTenant, currentTenant, StringComparison.Ordinal))
-            {
-                // Stryker disable once all : Telemetry and exception for tenant mismatch
-                PaginationMetrics.RecordCursorError("tenant_mismatch");
-                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                throw new InvalidPaginationCursorException(
-                    "The cursor is invalid for the current tenant context.", // CURSOR-007: tenant name sanitized to prevent information disclosure
-                    opaqueCursor);
-            }
-        }
-        else if (!string.IsNullOrEmpty(extractedTenant))
-        {
-            // Stryker disable once all : Telemetry and exception for tenant mismatch
-            PaginationMetrics.RecordCursorError("tenant_mismatch");
-            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-            throw new InvalidPaginationCursorException(
-                "The cursor is scoped to a specific tenant but no tenant context was provided.", // CURSOR-007: tenant name sanitized
-                opaqueCursor);
-        }
-
-        if (_replayStore != null)
-        {
-            if (string.IsNullOrEmpty(extractedNonce))
-            {
-                // Stryker disable once all : OpenTelemetry instrumentation metrics
-
-                PaginationMetrics.RecordCursorError(TamperedErrorReason);
-                // Stryker disable once all : Structured logging events
-                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
-                // Stryker disable once all : Exception message text
-
-                throw new InvalidPaginationCursorException("The cursor is missing a required replay protection nonce.", opaqueCursor);
-            }
-
-            if (!_replayStore.TryAcquireNonce(extractedNonce, _nonceTtl))
-            {
-                // Stryker disable once all : OpenTelemetry instrumentation metrics
-
                 PaginationMetrics.RecordCursorError("replayed");
-                // Stryker disable once all : Structured logging events
                 PaginationLogEvents.LogCursorReplayed(_logger, opaqueCursor, extractedNonce);
                 throw new ReplayedPaginationCursorException("The pagination cursor has already been consumed (replay attack detected).", opaqueCursor, extractedNonce);
             }
         }
 
-        return rawCursorStr;
+        return rawCursor;
     }
 
-    // key is passed as a parameter (captured by caller before the disposed check) to avoid a
-    // TOCTOU race where Dispose() zeros the backing array between the null check here and the
-    // HMACSHA256.TryHashData call. The caller is responsible for capturing _key via Volatile.Read.
-
-    private static void SignToSpan(ReadOnlySpan<char> value, Span<byte> destinationHash, byte[] key)
+    private void ValidateInputLength(string opaqueCursor)
     {
-        var maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
-        byte[]? arrayToReturnToPool = null;
-
-        // Stryker disable all : stackalloc micro-optimization, tested functionally
-        if (maxByteCount > 768)
+        if (opaqueCursor.Length > MaxCursorInputLength)
         {
-            arrayToReturnToPool = System.Buffers.ArrayPool<byte>.Shared.Rent(maxByteCount);
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            var preview = string.Concat(opaqueCursor.AsSpan(0, 256), "...");
+            throw new InvalidPaginationCursorException(
+                $"The cursor exceeds the maximum allowed length of {MaxCursorInputLength} characters.",
+                preview);
+        }
+    }
+
+    private string VerifyAndParsePayload(string payload, string opaqueCursor, out string? extractedNonce)
+    {
+        int dotIndex = payload.IndexOf('.');
+        if (dotIndex <= 0 || payload.LastIndexOf('.') != dotIndex)
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException("The cursor is not signed correctly.", opaqueCursor);
         }
 
-        Span<byte> valueBytes = arrayToReturnToPool != null
-            ? arrayToReturnToPool.AsSpan(0, maxByteCount)
-            : stackalloc byte[maxByteCount];
-        // Stryker restore all
-        // Stryker restore all
+        var framePart = payload.AsSpan(0, dotIndex);
+        var sigPart = payload.AsSpan(dotIndex + 1);
+
+        Span<byte> providedTag = stackalloc byte[32];
+        bool isValidSigFormat = TryDecodeBase64Url(sigPart, providedTag, out int sigBytesWritten) && sigBytesWritten == 32;
+
+        int maxFrameBytes = GetMaxBase64UrlDecodedLength(framePart.Length);
+        byte[]? rentedFrame = null;
+        Span<byte> frameBuffer = maxFrameBytes <= 1024
+            ? stackalloc byte[maxFrameBytes]
+            : (rentedFrame = ArrayPool<byte>.Shared.Rent(maxFrameBytes));
 
         try
         {
-            var bytesWritten = Encoding.UTF8.GetBytes(value, valueBytes);
-            var actualValueBytes = valueBytes[..bytesWritten];
+            bool isValidFrameFormat = TryDecodeBase64Url(framePart, frameBuffer, out int frameBytesWritten);
+            var actualFrame = isValidFrameFormat ? frameBuffer.Slice(0, frameBytesWritten) : ReadOnlySpan<byte>.Empty;
 
-            HMACSHA256.TryHashData(key.AsSpan(), actualValueBytes, destinationHash, out _);
+            Span<byte> expectedTag = stackalloc byte[32];
+            SignFrameBytes(actualFrame, expectedTag);
+
+            // Constant-time MAC verification MUST execute before parsing any payload fields or accessing replay store.
+            bool macMatches = CryptographicOperations.FixedTimeEquals(providedTag, expectedTag);
+            if (!isValidSigFormat || !isValidFrameFormat || !macMatches)
+            {
+                PaginationMetrics.RecordCursorError(TamperedErrorReason);
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException("The cursor signature is invalid. Tampering detected.", opaqueCursor);
+            }
+
+            return ParseVerifiedFrame(actualFrame, opaqueCursor, out extractedNonce);
         }
-        // Stryker disable once block : Array pool cleanup and memory zeroing cannot be functionally tested
         finally
         {
-            // Stryker disable all : Array pool cleanup and memory zeroing cannot be functionally tested
-            if (arrayToReturnToPool != null)
+            if (rentedFrame is not null)
             {
-                // Ensure we clear the rented array properly, up to what we requested.
-                CryptographicOperations.ZeroMemory(arrayToReturnToPool.AsSpan(0, maxByteCount));
-                System.Buffers.ArrayPool<byte>.Shared.Return(arrayToReturnToPool);
+                CryptographicOperations.ZeroMemory(rentedFrame.AsSpan(0, maxFrameBytes));
+                ArrayPool<byte>.Shared.Return(rentedFrame);
             }
             else
             {
-                // Clear the stackalloc memory
-                CryptographicOperations.ZeroMemory(valueBytes);
+                CryptographicOperations.ZeroMemory(frameBuffer);
             }
-            // Stryker restore all
         }
+    }
+
+    private string ParseVerifiedFrame(ReadOnlySpan<byte> frame, string opaqueCursor, out string? extractedNonce)
+    {
+        if (frame.Length < 6 || frame[0] != FrameVersion)
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+        }
+
+        byte flags = frame[1];
+        if ((flags & ~AllowedFlagsMask) != 0)
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+        }
+
+        // Prevent TTL downgrade attacks: if encoder requires TTL, reject tokens signed without an expiry timestamp.
+        if (_ttl.HasValue && (flags & FlagHasExpiry) == 0)
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+        }
+
+        int offset = 2;
+
+        if ((flags & FlagHasExpiry) != 0)
+        {
+            if (frame.Length - offset < 8)
+            {
+                PaginationMetrics.RecordCursorError(TamperedErrorReason);
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+            }
+
+            long expiresAt = BinaryPrimitives.ReadInt64LittleEndian(frame.Slice(offset, 8));
+            offset += 8;
+
+            if (expiresAt < MinUnixTimeSeconds || expiresAt > MaxUnixTimeSeconds)
+            {
+                PaginationMetrics.RecordCursorError(TamperedErrorReason);
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+            }
+
+            long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            long skewSec = (long)_clockSkewTolerance.TotalSeconds;
+            if (nowSec - skewSec > expiresAt)
+            {
+                var exp = DateTimeOffset.FromUnixTimeSeconds(expiresAt);
+                PaginationMetrics.RecordCursorError("expired");
+                PaginationLogEvents.LogCursorExpired(_logger, opaqueCursor, exp);
+                throw new ExpiredPaginationCursorException(opaqueCursor, exp);
+            }
+        }
+
+        string? extractedTenant = null;
+        if ((flags & FlagHasTenant) != 0)
+        {
+            if (frame.Length - offset < 4)
+            {
+                PaginationMetrics.RecordCursorError(TamperedErrorReason);
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+            }
+
+            int tenantLen = BinaryPrimitives.ReadInt32LittleEndian(frame.Slice(offset, 4));
+            offset += 4;
+            if (tenantLen <= 0 || frame.Length - offset < tenantLen)
+            {
+                PaginationMetrics.RecordCursorError(TamperedErrorReason);
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+            }
+
+            extractedTenant = DecodeUtf8Segment(frame.Slice(offset, tenantLen), opaqueCursor);
+            offset += tenantLen;
+        }
+
+        extractedNonce = null;
+        if ((flags & FlagHasNonce) != 0)
+        {
+            if (frame.Length - offset < 16)
+            {
+                PaginationMetrics.RecordCursorError(TamperedErrorReason);
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+            }
+
+            extractedNonce = new Guid(frame.Slice(offset, 16)).ToString("N");
+            offset += 16;
+        }
+
+        if (frame.Length - offset < 4)
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+        }
+
+        int cursorLen = BinaryPrimitives.ReadInt32LittleEndian(frame.Slice(offset, 4));
+        offset += 4;
+        if (cursorLen < 0 || frame.Length - offset != cursorLen)
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor);
+        }
+
+        string rawCursorStr = DecodeUtf8Segment(frame.Slice(offset, cursorLen), opaqueCursor);
+
+        ValidateTenantContext(extractedTenant, opaqueCursor);
+
+        if (_replayStore is not null && string.IsNullOrEmpty(extractedNonce))
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException("The cursor is missing a required replay protection nonce.", opaqueCursor);
+        }
+
+        return rawCursorStr;
+    }
+
+    private string DecodeUtf8Segment(ReadOnlySpan<byte> utf8Bytes, string opaqueCursor)
+    {
+        try
+        {
+            return StrictUtf8.GetString(utf8Bytes);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            PaginationMetrics.RecordCursorError(TamperedErrorReason);
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException(UnrecognizedCursorMessage, opaqueCursor, ex);
+        }
+    }
+
+    private void ValidateTenantContext(string? extractedTenant, string opaqueCursor)
+    {
+        var currentTenant = _tenantContextProvider?.Invoke();
+        if (!string.IsNullOrEmpty(currentTenant))
+        {
+            if (string.IsNullOrEmpty(extractedTenant))
+            {
+                PaginationMetrics.RecordCursorError("tenant_mismatch");
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException(
+                    "The cursor is missing required tenant context.",
+                    opaqueCursor);
+            }
+
+            if (!string.Equals(extractedTenant, currentTenant, StringComparison.Ordinal))
+            {
+                PaginationMetrics.RecordCursorError("tenant_mismatch");
+                PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+                throw new InvalidPaginationCursorException(
+                    "The cursor is invalid for the current tenant context.",
+                    opaqueCursor);
+            }
+        }
+        else if (!string.IsNullOrEmpty(extractedTenant))
+        {
+            PaginationMetrics.RecordCursorError("tenant_mismatch");
+            PaginationLogEvents.LogCursorTampered(_logger, opaqueCursor);
+            throw new InvalidPaginationCursorException(
+                "The cursor is scoped to a specific tenant but no tenant context was provided.",
+                opaqueCursor);
+        }
+    }
+
+    private void EnsureNotDisposed()
+    {
+        ObjectDisposedException.ThrowIf((Volatile.Read(ref _state) & DisposedFlag) != 0, this);
+    }
+
+    private void SignFrameBytes(ReadOnlySpan<byte> frameBytes, Span<byte> destinationHash)
+    {
+        byte[] key = AcquireKeyLease();
+        try
+        {
+            HMACSHA256.TryHashData(key.AsSpan(), frameBytes, destinationHash, out _);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _state);
+        }
+    }
+
+    private byte[] AcquireKeyLease()
+    {
+        while (true)
+        {
+            int state = Volatile.Read(ref _state);
+            ObjectDisposedException.ThrowIf((state & DisposedFlag) != 0, this);
+
+            if (Interlocked.CompareExchange(ref _state, state + 1, state) == state)
+            {
+                return Volatile.Read(ref _key)!;
+            }
+        }
+    }
+
+    private static string EncodeBase64Url(ReadOnlySpan<byte> data)
+    {
+        return Base64Url.EncodeToString(data);
+    }
+
+    private static int GetMaxBase64UrlDecodedLength(int charLength)
+    {
+        return Base64Url.GetMaxDecodedLength(charLength);
+    }
+
+    private static bool TryDecodeBase64Url(ReadOnlySpan<char> chars, Span<byte> destination, out int bytesWritten)
+    {
+        var status = Base64Url.DecodeFromChars(chars, destination, out _, out bytesWritten);
+        return status == OperationStatus.Done;
     }
 
     /// <summary>
-    /// Releases the unmanaged resources used by the <see cref="HmacCursorEncoder"/> and clears sensitive key material.
+    /// Zeroes and releases the sensitive key material held by this <see cref="HmacCursorEncoder"/> instance.
     /// </summary>
+    /// <remarks>
+    /// Calling this method multiple times is safe and idempotent. Does nothing on <see cref="DevelopmentDefault"/>.
+    /// </remarks>
     public void Dispose()
     {
-        // Stryker disable all : Memory zeroing and double-dispose protection cannot be functionally tested
-        // Use Interlocked.Exchange to ensure atomic check-and-set, preventing a race condition
-        // where two threads both see _disposed == false and both call ZeroMemory on the key.
-        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        if (IsDevelopmentDefault) return;
+
+        int previousState = Interlocked.Or(ref _state, DisposedFlag);
+        if ((previousState & DisposedFlag) != 0) return;
+
+        var spin = default(SpinWait);
+        while ((Volatile.Read(ref _state) & ~DisposedFlag) != 0)
+        {
+            spin.SpinOnce();
+        }
 
         var key = Interlocked.Exchange(ref _key, null);
-        if (key != null)
+        if (key is not null)
         {
             CryptographicOperations.ZeroMemory(key);
         }
-        // Stryker restore all
     }
 }
-

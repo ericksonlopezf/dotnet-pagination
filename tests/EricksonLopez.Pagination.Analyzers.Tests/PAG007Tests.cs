@@ -167,6 +167,125 @@ public class TestClass
         rule.IsEnabledByDefault.Should().BeTrue();
         rule.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-pagination/blob/main/docs/adr/0003-keyset-pagination-priority.md");
     }
+
+    [Fact]
+    public async Task KeysetBuilder_WithTenantAnd6Columns_ReportsPAG007ExactlyOnce()
+    {
+        var code = @"
+using System.Linq;
+using EricksonLopez.Pagination;
+
+namespace TestNamespace;
+
+public class TestClass
+{
+    public void TestMethod(IQueryable<string> query)
+    {
+        var keyset = query.Keyset(new CursorPaginationParameters())
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .WithTenant(""tenant-1"")
+            .ToCursorPagedListAsync();
+    }
+}";
+        var expected = AnalyzerTestVerifier<KeysetColumnCountAnalyzer>.Diagnostic("PAG007").WithSpan(11, 22, 19, 38).WithArguments("6");
+        await AnalyzerTestVerifier<KeysetColumnCountAnalyzer>.VerifyAnalyzerAsync(code, expected);
+    }
+
+    [Fact]
+    public async Task KeysetBuilder_SplitAcrossLocalVariable_CountsAllColumns()
+    {
+        var code = @"
+using System.Linq;
+using EricksonLopez.Pagination;
+
+namespace TestNamespace;
+
+public class TestClass
+{
+    public void TestMethod(IQueryable<string> query)
+    {
+        var ks = query.Keyset(new CursorPaginationParameters())
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .Ascending(x => x);
+
+        var page = ks
+            .Descending(x => x)
+            .Descending(x => x)
+            .Descending(x => x)
+            .ToCursorPagedListAsync();
+    }
+}";
+        var expected = AnalyzerTestVerifier<KeysetColumnCountAnalyzer>.Diagnostic("PAG007").WithSpan(16, 20, 20, 38).WithArguments("6");
+        await AnalyzerTestVerifier<KeysetColumnCountAnalyzer>.VerifyAnalyzerAsync(code, expected);
+    }
+
+    [Fact]
+    public async Task ThirdPartyKeyset_With6Columns_DoesNotReportPAG007()
+    {
+        var code = @"
+namespace ThirdParty
+{
+    public class KeysetBuilder
+    {
+        public KeysetBuilder Ascending(string col) => this;
+        public void ToCursorPagedListAsync() { }
+    }
+    public static class Ext
+    {
+        public static KeysetBuilder Keyset(this object o) => new KeysetBuilder();
+    }
+}
+
+namespace TestNamespace;
+
+using ThirdParty;
+
+public class TestClass
+{
+    public void TestMethod(object o)
+    {
+        o.Keyset()
+            .Ascending(""A"").Ascending(""B"").Ascending(""C"")
+            .Ascending(""D"").Ascending(""E"").Ascending(""F"")
+            .ToCursorPagedListAsync();
+    }
+}";
+        await AnalyzerTestVerifier<KeysetColumnCountAnalyzer>.VerifyAnalyzerAsync(code);
+    }
+
+    [Fact]
+    public async Task KeysetBuilder_ReassignedAcrossStatements_ReportsPAG007ExactlyOnce()
+    {
+        var code = @"
+using System.Linq;
+using EricksonLopez.Pagination;
+
+namespace TestNamespace;
+
+public class TestClass
+{
+    public void TestMethod(IQueryable<string> query)
+    {
+        var ks = query.Keyset(new CursorPaginationParameters())
+            .Ascending(x => x)
+            .Ascending(x => x);
+        ks = ks
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .Ascending(x => x)
+            .Ascending(x => x);
+        ks.ToCursorPagedListAsync();
+    }
+}";
+        var expected = AnalyzerTestVerifier<KeysetColumnCountAnalyzer>.Diagnostic("PAG007").WithSpan(19, 9, 19, 36).WithArguments("6");
+        await AnalyzerTestVerifier<KeysetColumnCountAnalyzer>.VerifyAnalyzerAsync(code, expected);
+    }
 }
 
 

@@ -48,5 +48,15 @@ public class InvalidPaginationCursorExceptionTests
         ex.OpaqueCursor.Should().Be("opaque");
         ex.InnerException.Should().BeNull();
     }
+
+    [Fact]
+    public void Constructor_WithMessageOnly_SetsMessageAndNullOpaqueCursor()
+    {
+        var msg = "cursor error";
+        var ex = new InvalidPaginationCursorException(msg);
+        ex.Message.Should().Be(msg);
+        ex.OpaqueCursor.Should().BeNull();
+        ex.InnerException.Should().BeNull();
+    }
 }
 

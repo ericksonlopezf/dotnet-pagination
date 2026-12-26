@@ -1,33 +1,46 @@
 # EricksonLopez.Pagination.Grpc
 
-This package provides gRPC extensions and types for cursor-based pagination.
+Protobuf contracts (`pagination.proto`) and gRPC conversion extensions (`ToParameters`, `ToMessage`) for `EricksonLopez.Pagination`, targeting `net10.0` with full Native AOT compatibility (`IsAotCompatible=true`).
 
-## The `Any` Anti-Pattern in `CursorPagedList<T>`
+> **Full Ecosystem Documentation:** [Repository README](https://github.com/ericksonlopezf/dotnet-pagination#readme) | [Official Docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | [Web Portal](https://ericksonlopez.dev/pagination)
 
-In the `EricksonLopez.Pagination.Grpc` package, the `CursorPagedList<T>` relies on the Protobuf `google.protobuf.Any` type to represent polymorphic or generic item collections. 
+## Installation
 
-### Why is `Any` used?
-gRPC and Protocol Buffers do not natively support generics in the same way C# does. To send a list of items where the item type `T` is not known at the time the pagination message is defined, the `Any` type is used. `Any` allows mapping bytes to any message type, providing a generic wrapper.
+```bash
+dotnet add package EricksonLopez.Pagination.Grpc
+```
 
-### Drawbacks
-While this pattern enables generic pagination responses across different gRPC services, it introduces several drawbacks:
-- **Strong Typing Loss**: Clients receiving the message must unpack the `Any` type explicitly, knowing the expected type beforehand.
-- **Client Compatibility**: Lightweight web clients (like gRPC-Web clients) or clients in languages without robust `Any` support might struggle to deserialize the payloads efficiently.
-- **Payload Overhead**: The `Any` type includes a type URL string in every item, increasing the payload size compared to a strictly typed array.
+## Quick Start
 
-### Mitigation & Alternatives
-If your gRPC protocol or client landscape requires strictly typed messages without the overhead or complexity of `Any`, you should:
-1. Define explicitly typed pagination responses in your `.proto` files (e.g., `UserPagedList`, `OrderPagedList`).
-2. Map the domain `CursorPagedList<T>` into your strongly typed gRPC messages manually or via an object mapper.
+Convert incoming Protobuf pagination messages with bounded page-size validation and map `IPagedList<T>` / `ICursorPagedList<T>` metadata back to strongly typed gRPC messages:
 
-Example of a strictly typed pagination response in Protobuf:
-```proto
-message UserPagedList {
-  repeated User items = 1;
-  int32 total_count = 2;
-  bool has_next_page = 3;
-  bool has_previous_page = 4;
-  string start_cursor = 5;
-  string end_cursor = 6;
+```csharp
+using System.Collections.Generic;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Grpc;
+
+public sealed record CatalogItemDto(string Sku, string Name);
+
+public static class CatalogGrpcMapper
+{
+    public static (CursorPaginationParameters Parameters, CursorPagedListMetadataMessage Metadata) MapCursorMetadata(
+        CursorPaginationParametersMessage? request,
+        ICursorPagedList<CatalogItemDto> pagedList,
+        IPaginationOptions? options = null)
+    {
+        CursorPaginationParameters parameters = request.ToParameters(options);
+        CursorPagedListMetadataMessage metadata = pagedList.ToMessage();
+        return (parameters, metadata);
+    }
 }
 ```
+
+> **Protocol Note:** `PagedListMetadataMessage` and `CursorPagedListMetadataMessage` use `optional int64 total_count` / `total_pages` to avoid 32-bit truncation; prefer strongly typed domain response wrappers with `ToMessage<TSource, TResponse>` over `google.protobuf.Any`.
+
+## Key Types & Capabilities
+
+| Type / Extension | Responsibility | Native AOT |
+|---|---|:---:|
+| `PaginationGrpcExtensions` | `ToParameters(...)` and `ToMessage(...)` extensions for `PaginationParametersMessage`, `CursorPaginationParametersMessage`, `FilterParametersMessage`, `SortParametersMessage`, and metadata messages | ✅ |
+| `PagedListMetadataMessage` | Protobuf metadata contract (`page`, `page_size`, `total_count`, `total_pages`, `has_previous_page`, `has_next_page`) | ✅ |
+| `CursorPagedListMetadataMessage` | Protobuf cursor metadata contract (`has_previous_page`, `has_next_page`, `start_cursor`, `end_cursor`) | ✅ |

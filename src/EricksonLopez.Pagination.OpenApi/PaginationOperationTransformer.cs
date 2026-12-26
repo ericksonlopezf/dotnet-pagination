@@ -1,15 +1,12 @@
 // Copyright © Erickson Lopez. MIT License.
-#if NET9_0_OR_GREATER
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using EricksonLopez.Pagination.Abstractions;
 using Microsoft.AspNetCore.OpenApi;
-using Microsoft.OpenApi.Any;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 
 namespace EricksonLopez.Pagination.OpenApi;
 
@@ -21,14 +18,18 @@ public class PaginationOperationTransformer : IOpenApiOperationTransformer
     /// <inheritdoc />
     public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
     {
-        var (hasPagination, hasCursorPagination, hasFilter, hasSort) = OpenApiParameterDetector.DetectParameters(context.Description.ParameterDescriptions);
+        var (hasPagination, hasCursorPagination, hasFilter, hasSort) = OpenApiParameterDetector.DetectParameters(context?.Description?.ParameterDescriptions);
 
-        // Stryker disable once all : Performance optimization
         if (!hasPagination && !hasCursorPagination && !hasFilter && !hasSort)
             return Task.CompletedTask;
 
-        foreach (var param in operation.Parameters)
+        operation.Parameters ??= new List<IOpenApiParameter>();
+
+        foreach (var paramItem in operation.Parameters)
         {
+            if (paramItem is not OpenApiParameter param || string.IsNullOrEmpty(param.Name))
+                continue;
+
             if (hasPagination)
             {
                 if (param.Name.Equals("page", StringComparison.OrdinalIgnoreCase))
@@ -56,7 +57,7 @@ public class PaginationOperationTransformer : IOpenApiOperationTransformer
                     "Supported operators: `=` (equals), `!=` (not equals), `>`, `<`, `>=`, `<=` (comparisons), " +
                     "`~=` (contains), `^=` (starts with), `$=` (ends with). " +
                     "Example: `name~=John,age>=18,isActive=true`";
-                param.Example ??= new OpenApiString("name~=John,age>=18,isActive=true");
+                param.Example ??= JsonValue.Create("name~=John,age>=18,isActive=true");
             }
 
             if (hasSort && (param.Name.Equals("sortBy", StringComparison.OrdinalIgnoreCase) || param.Name.Equals("sort", StringComparison.OrdinalIgnoreCase)))
@@ -64,50 +65,54 @@ public class PaginationOperationTransformer : IOpenApiOperationTransformer
                 param.Description ??=
                     "Comma-separated sort expression. Each clause is a property name optionally followed by `asc` or `desc`. " +
                     "Example: `name asc,createdAt desc`";
-                param.Example ??= new OpenApiString("name asc,createdAt desc");
+                param.Example ??= JsonValue.Create("name asc,createdAt desc");
             }
         }
 
         // If filter or sort params exist in method but Microsoft.AspNetCore.OpenApi didn't auto-generate them, inject them
-        // Stryker disable once all : Performance optimization
-        var parameterList = operation.Parameters as List<OpenApiParameter> ?? operation.Parameters.ToList();
-        
-        if (hasFilter && !parameterList.Exists(p => p.Name.Equals("filter", StringComparison.OrdinalIgnoreCase)))
+        var parameterList = operation.Parameters as List<IOpenApiParameter> ?? operation.Parameters.ToList();
+        if (operation.Parameters.IsReadOnly)
+        {
+            operation.Parameters = parameterList;
+        }
+
+        if (hasFilter && !parameterList.Exists(p => string.Equals(p.Name, "filter", StringComparison.OrdinalIgnoreCase)))
         {
             operation.Parameters.Add(new OpenApiParameter
             {
                 Name = "filter",
                 In = ParameterLocation.Query,
                 Required = false,
-                Schema = new OpenApiSchema { Type = "string" },
-                Description = 
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                Description =
                     "A comma-separated filter expression. " +
                     "Supported operators: `=` (equals), `!=` (not equals), `>`, `<`, `>=`, `<=` (comparisons), " +
                     "`~=` (contains), `^=` (starts with), `$=` (ends with). " +
                     "Example: `name~=John,age>=18,isActive=true`",
-                Example = new OpenApiString("name~=John,age>=18,isActive=true")
+                Example = JsonValue.Create("name~=John,age>=18,isActive=true")
             });
         }
 
-        if (hasSort && !parameterList.Exists(p => p.Name.Equals("sortBy", StringComparison.OrdinalIgnoreCase)))
+        if (hasSort && !parameterList.Exists(p =>
+            string.Equals(p.Name, "sortBy", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p.Name, "sort", StringComparison.OrdinalIgnoreCase)))
         {
             operation.Parameters.Add(new OpenApiParameter
             {
                 Name = "sortBy",
                 In = ParameterLocation.Query,
                 Required = false,
-                Schema = new OpenApiSchema { Type = "string" },
-                Description = 
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                Description =
                     "Comma-separated sort expression. Each clause is a property name optionally followed by `asc` or `desc`. " +
                     "Example: `name asc,createdAt desc`",
-                Example = new OpenApiString("name asc,createdAt desc")
+                Example = JsonValue.Create("name asc,createdAt desc")
             });
         }
 
         return Task.CompletedTask;
     }
 }
-#endif
 
 
 

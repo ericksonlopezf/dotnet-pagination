@@ -1,6 +1,6 @@
 # Contributing to EricksonLopez.Pagination
 
-Thank you for considering contributing to `EricksonLopez.Pagination`! This document is the comprehensive guide for contributing to this project. We aim to keep this library enterprise-grade, highly performant, and secure.
+Contribution guidelines for `EricksonLopez.Pagination`, covering coding standards, invariant checks, and test requirements.
 
 ## 1. Code of Conduct
 
@@ -10,11 +10,11 @@ By participating in this project, you are expected to uphold our [Code of Conduc
 
 ### Prerequisites
 
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later. The project targets `net8.0`, `net9.0`, and `net10.0` across most packages.
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later. All runtime, integration, test, sample, and benchmark projects target pure `net10.0` LTS (`netstandard2.0` is used exclusively for Roslyn analyzers and incremental source generators).
 - Visual Studio 2022 (17.12+), JetBrains Rider, or VS Code with the C# Dev Kit.
 - Optional: Docker (required to run integration tests against PostgreSQL / MongoDB / SQL Server locally via Testcontainers).
 
-> **Note on local tools**: `dotnet-tools.json` registers `dotnet-stryker` (v4.16.0). Run `dotnet tool restore` after cloning to install it locally. The tool is available as `dotnet stryker` without a global installation.
+> **Note on local tools**: `dotnet-tools.json` registers `dotnet-stryker` (`v5.0.0`). Run `dotnet tool restore` after cloning to install it locally (or install into a scratch `--tool-path` when building from a UNC/mapped drive where `dotnet tool run` restricts local manifests).
 
 ### Setting up your local environment
 
@@ -74,14 +74,14 @@ All new features **must** be accompanied by tests.
 We use [Stryker.NET](https://stryker-mutator.io/) for mutation testing. The tool is included in `dotnet-tools.json` and is restored automatically with `dotnet tool restore`.
 
 ```bash
-# Restore local tools (includes dotnet-stryker v4.16.0)
+# Restore local tools (includes dotnet-stryker v5.0.0)
 dotnet tool restore
 
-# Run from repository root (uses stryker-config.json targeting EricksonLopez.Pagination.slnx)
-dotnet stryker
+# Run from repository root for Core (uses stryker-config.json) or pass any of the 17 stryker-*-config.json files
+dotnet stryker --config-file stryker-config.json
 ```
 
-> **Note**: The CI mutation testing workflow (`.github/workflows/mutation-testing.yml`) executes Stryker across all 17 library packages. The default local `dotnet stryker` command uses `stryker-config.json`, which targets `EricksonLopez.Pagination.slnx`. A separate `stryker.slnx` file exists in the repository root for targeted manual execution.
+> **Note**: The CI mutation testing workflow (`.github/workflows/mutation-testing.yml`) executes Stryker across all 17 library packages (`stryker-config.json` + 16 `stryker-*-config.json` files).
 
 Thresholds (from `stryker-*.json`): `high=100`, `low=98`, `break=95`. A mutation score below **95** will fail the quality gate and block pull request approval.
 
@@ -119,7 +119,7 @@ Micro-benchmarks and regression assertions are validated in CI via `.github/work
 ## 5. Backward Compatibility
 
 We strictly adhere to Semantic Versioning (SemVer 2.0.0).
-- **Breaking Changes:** Must be targeted for the next major release. `<EnablePackageValidation>` with `PackageValidationBaselineVersion=1.0.0` enforces API surface stability during build and CI against breaking binary changes.
+- **Breaking Changes:** Must be targeted for the next major release. `<EnablePackageValidation>` with `PackageValidationBaselineVersion=2.0.0` enforces API surface stability during build and CI against unintended breaking binary changes.
 - **Zero-Obsolete Policy:** Active library code maintains a zero `[Obsolete]` policy. Deprecated APIs from pre-release iterations are cleanly removed upon major version boundaries, preventing technical debt accumulation.
 
 ## 6. Proposing Features
@@ -130,6 +130,6 @@ If you have a feature idea, open an Issue with the `enhancement` label. Include:
 - Alternative solutions considered.
 - Whether the change is a breaking API change.
 
-See [ROADMAP.md](ROADMAP.md) for planned work and [docs/adr/](docs/adr/) for architectural decisions that define scope boundaries.
+See [docs/adr/](docs/adr/) for architectural decisions that define scope boundaries.
 
 Thank you for contributing!

@@ -20,9 +20,6 @@ public interface ICursorDecoderRegistry
     /// <see langword="true"/> if a decoder for <typeparamref name="TKey"/> is registered;
     /// otherwise, <see langword="false"/>.
     /// </returns>
-#if NET5_0_OR_GREATER
-    [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(Func<,>))]
-#endif
     bool TryGetDecoder<TKey>(out Func<string, TKey>? decoder);
 
     /// <summary>

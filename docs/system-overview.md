@@ -14,7 +14,7 @@ Traditional pagination relies on `OFFSET/FETCH`. As users navigate to deep pages
 2. **Keyset (Cursor) Pagination** — `KeysetBuilder<T>` generates `WHERE (col1, col2) > (@c1, @c2)` predicates that leverage B-Tree index seeks (O(log N)) regardless of page depth. **Requires a database index on the keyset column(s)**; without one the database falls back to a sequential scan.
 3. **HMAC-Signed Cursors** — `HmacCursorEncoder` cryptographically signs cursors with HMAC-SHA256 + optional TTL, preventing client tampering and replay attacks.
 4. **Zero-Allocation** — Core types reduce GC pressure via `Span<T>`, `stackalloc`, `IAsyncEnumerable<T>`, and struct-based pagination parameters.
-5. **Native AOT** — `Abstractions`, `Core`, `AspNetCore`, `Blazor`, and `Grpc` are fully AOT-compatible. `SourceGenerators` provides a Roslyn source generator that registers cursor decoders at compile time.
+5. **Native AOT** — `Abstractions`, `Core`, `AspNetCore`, `Blazor`, `Grpc`, `Redis`, `Relay`, and `Result` declare `IsAotCompatible=true`. `SourceGenerators` provides a Roslyn source generator that registers cursor decoders at compile time.
 
 ## Package Ecosystem
 
@@ -22,23 +22,23 @@ Install only what you need:
 
 | Package | Purpose | Target Frameworks |
 |---|---|---|
-| `EricksonLopez.Pagination.Abstractions` | Interfaces and contracts (`IPagedList<T>`, `ICursorPagedList<T>`) — no runtime dependencies | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination` | Core implementations: `PagedList<T>`, `CursorPagedList<T>`, encoders, registry, DI registration | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.EntityFrameworkCore` | `IQueryable<T>` extensions, `KeysetBuilder<T>`, filter/sort DSL | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.AspNetCore` | Model binders, `PaginationEndpointFilter`, `ToPagedResult()`, ETag headers, `AddPagination()` DI | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Dapper` | `IDbConnection` offset extensions + `DapperKeysetBuilder<T>` for multi-column keyset | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.MongoDB` | `IFindFluent<T>` offset + cursor extensions via MongoDB.Driver | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Cosmos` | Azure Cosmos DB forward cursor pagination via continuation tokens | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Blazor` | Headless `<PagedListPager>` Razor component (Bootstrap preset + custom template) | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Grpc` | Protobuf message ↔ parameter converters (`ToParameters()`, `ToMessage()`) | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.OpenApi` | Swashbuckle/OpenAPI operation filters and schema registration | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Redis` | Distributed cursor nonce replay store backed by StackExchange.Redis | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Relay` | GraphQL Relay Cursor Connections specification (`Connection<T>`, `Edge<T>`, `PageInfo`) | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Elasticsearch` | Elasticsearch 8.x `search_after` cursor pagination and index mapping | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.LinqToDB` | LinqToDB LINQ provider offset and keyset cursor pagination extensions | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.Result` | Railway-Oriented Programming integration with `EricksonLopez.Result` | `net8.0;net9.0;net10.0` |
-| `EricksonLopez.Pagination.SourceGenerators` | Roslyn source generator — emits `[ModuleInitializer]` to register cursor decoders for Native AOT | `netstandard2.0` |
-| `EricksonLopez.Pagination.Analyzers` | Roslyn analyzers (`PAG002`–`PAG008`, `PAG001` reserved) — catches pagination bugs at compile time | `netstandard2.0` |
+| `EricksonLopez.Pagination.Abstractions` | Interfaces and contracts (`IPagedList<T>`, `ICursorPagedList<T>`) — no runtime dependencies | `net10.0` |
+| `EricksonLopez.Pagination` | Core implementations: `PagedList<T>`, `CursorPagedList<T>`, encoders, registry, DI registration | `net10.0` |
+| `EricksonLopez.Pagination.EntityFrameworkCore` | `IQueryable<T>` extensions, `KeysetBuilder<T>`, filter/sort DSL | `net10.0` |
+| `EricksonLopez.Pagination.AspNetCore` | Model binders, `PaginationEndpointFilter`, `ToPagedResult()`, ETag headers, `AddPagination()` DI | `net10.0` |
+| `EricksonLopez.Pagination.Dapper` | `IDbConnection` offset extensions + `DapperKeysetBuilder<T>` for multi-column keyset | `net10.0` |
+| `EricksonLopez.Pagination.MongoDB` | `IFindFluent<T>` offset + cursor extensions via MongoDB.Driver | `net10.0` |
+| `EricksonLopez.Pagination.Cosmos` | Azure Cosmos DB forward cursor pagination via continuation tokens | `net10.0` |
+| `EricksonLopez.Pagination.Blazor` | Headless `<PagedListPager>` Razor component (Bootstrap preset + custom template) | `net10.0` |
+| `EricksonLopez.Pagination.Grpc` | Protobuf message ↔ parameter converters (`ToParameters()`, `ToMessage()`) | `net10.0` |
+| `EricksonLopez.Pagination.OpenApi` | Swashbuckle/OpenAPI operation filters and schema registration | `net10.0` |
+| `EricksonLopez.Pagination.Redis` | Distributed cursor nonce replay store backed by StackExchange.Redis | `net10.0` |
+| `EricksonLopez.Pagination.Relay` | GraphQL Relay Cursor Connections specification (`Connection<T>`, `Edge<T>`, `PageInfo`) | `net10.0` |
+| `EricksonLopez.Pagination.Elasticsearch` | Elasticsearch 8.x `search_after` cursor pagination and index mapping | `net10.0` |
+| `EricksonLopez.Pagination.LinqToDB` | LinqToDB LINQ provider offset and keyset cursor pagination extensions | `net10.0` |
+| `EricksonLopez.Pagination.Result` | Railway-Oriented Programming integration with `EricksonLopez.Result` | `net10.0` |
+| `EricksonLopez.Pagination.SourceGenerators` | Roslyn source generator — emits AOT-safe cursor decoders (`PAG001` error) and `[GenerateFilterProvider]` | `netstandard2.0` |
+| `EricksonLopez.Pagination.Analyzers` | Roslyn analyzers (`PAG002`–`PAG008`) — catches pagination bugs at compile time | `netstandard2.0` |
 
 ## Key Features
 
@@ -51,8 +51,8 @@ Install only what you need:
 | HMAC-signed cursors | `HmacCursorEncoder` with configurable TTL and clock-skew tolerance |
 | ETag / 304 Not Modified | `ToPagedResult(request)` generates deterministic ETags and returns 304 when unchanged |
 | Batch processing | `ToPagedListBatchedAsync()` iterates all pages as `IAsyncEnumerable<IPagedList<T>>` |
-| Native AOT | `Abstractions`, `Core`, `AspNetCore`, `Blazor`, `Grpc` are fully AOT-compatible |
-| Roslyn analyzers | `PAG002` (unsorted `IQueryable`), `PAG003` (OrderBy before cursor pagination), `PAG004` (duplicate OrderBy), `PAG005` (AOT recommendation), `PAG006` (HMAC configuration verification), `PAG007` (keyset > 5 cols), `PAG008` (Base64 encoder warning), with `PAG001` reserved |
+| Native AOT | `Abstractions`, `Core`, `AspNetCore`, `Blazor`, `Grpc`, `Redis`, `Relay`, and `Result` declare `IsAotCompatible=true` |
+| Roslyn analyzers | `PAG001` (`SourceGenerators` error: unsupported cursor key type), `PAG002` (missing `OrderBy`), `PAG003` (`OrderBy` before cursor pagination), `PAG004` (duplicate `OrderBy` before `Keyset`), `PAG005` (AOT recommendation), `PAG006` (HMAC configuration verification), `PAG007` (keyset > 5 cols), `PAG008` (Base64 encoder warning) |
 
 ## Performance Model
 
@@ -72,18 +72,18 @@ Abstractions (zero dependencies)
     └── Core (implements Abstractions)
             ├── AspNetCore   (extends Core, uses Microsoft.AspNetCore.App)
             ├── EntityFrameworkCore (extends Core, uses Microsoft.EntityFrameworkCore)
-            ├── Dapper       (extends Core + Abstractions, uses Dapper.StrongName)
+            ├── Dapper       (extends Core + Abstractions, uses Dapper)
             ├── LinqToDB     (extends Core + Abstractions, uses linq2db)
             ├── MongoDB      (extends Core, uses MongoDB.Driver)
             ├── Cosmos       (extends Core, uses Microsoft.Azure.Cosmos)
-            ├── Elasticsearch (extends Core, uses Elastic.Clients.Elasticsearch)
-            ├── OpenApi      (extends Core, uses Swashbuckle.AspNetCore.SwaggerGen)
-            └── Relay        (extends Core + Abstractions)
+            └── Elasticsearch (extends Core, uses Elastic.Clients.Elasticsearch)
 Abstractions (zero dependencies)
-    ├── Blazor (extends Abstractions only, uses Microsoft.AspNetCore.Components.Web)
-    ├── Grpc   (extends Abstractions only, uses Google.Protobuf)
-    ├── Redis  (extends Abstractions only, uses StackExchange.Redis)
-    └── Result (extends Abstractions only, uses EricksonLopez.Result)
+    ├── Blazor  (extends Abstractions only, uses Microsoft.AspNetCore.Components.Web)
+    ├── Grpc    (extends Abstractions only, uses Google.Protobuf)
+    ├── OpenApi (extends Abstractions only, uses Swashbuckle.AspNetCore.SwaggerGen / Microsoft.AspNetCore.OpenApi)
+    ├── Redis   (extends Abstractions only, uses StackExchange.Redis)
+    ├── Relay   (extends Abstractions only)
+    └── Result  (extends Abstractions only, uses EricksonLopez.Result)
 SourceGenerators (compile-time only, netstandard2.0)
 Analyzers        (compile-time only, netstandard2.0)
 ```

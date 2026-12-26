@@ -23,15 +23,27 @@ public static class MongoAsyncEnumerableExtensions
     /// <param name="parameters">The pagination parameters.</param>
     /// <param name="maxPageSize">An optional maximum allowed page size.</param>
     /// <returns>An <see cref="IAsyncEnumerable{T}"/> yielding items sequentially.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1, or the computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static IAsyncEnumerable<T> ToPagedAsyncEnumerable<T>(
         this IQueryable<T> source,
         PaginationParameters parameters,
         int? maxPageSize = 1000)
     {
-        var effectivePageSize = maxPageSize.HasValue ? System.Math.Min(parameters.PageSize, maxPageSize.Value) : parameters.PageSize;
+        ArgumentNullException.ThrowIfNull(source);
+
+        if (maxPageSize.HasValue && maxPageSize.Value < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxPageSize), maxPageSize.Value, "maxPageSize must be greater than or equal to 1.");
+        }
+
+        var effectivePageSize = maxPageSize.HasValue ? Math.Min(parameters.PageSize, maxPageSize.Value) : parameters.PageSize;
         long skip = ((long)parameters.Page - 1L) * effectivePageSize;
-        // Stryker disable once all : Overflow clamping on skip > int.MaxValue
-        int skipAmount = skip > int.MaxValue ? int.MaxValue : (int)skip;
+        if (skip > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
+        }
+        int skipAmount = (int)skip;
         return ((IAsyncCursorSource<T>)source
             .Skip(skipAmount)
             .Take(effectivePageSize))

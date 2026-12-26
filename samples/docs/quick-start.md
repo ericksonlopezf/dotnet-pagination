@@ -1,6 +1,6 @@
 # Quick Start Guide — EricksonLopez.Pagination
 
-> Get up and running with enterprise-grade pagination in less than 5 minutes.
+> Configure keyset and offset pagination in under 5 minutes.
 
 ---
 
@@ -125,6 +125,6 @@ Host: localhost:5000
 ## 5. Next Steps
 
 - Explore the [Getting Started Guide](getting-started.md) for architecture patterns.
-- Review the [Cookbook](cookbook.md) for real-world recipes.
+- Review the [Cookbook](../../docs/cookbook.md) for real-world recipes.
 - Check the [API Reference](api-reference/index.md) for method signatures.
 - Read [Best Practices](best-practices.md) before deploying to production.

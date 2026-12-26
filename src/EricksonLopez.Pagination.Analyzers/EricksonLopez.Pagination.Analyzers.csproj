@@ -3,14 +3,14 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <Nullable>enable</Nullable>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
     <NoWarn>$(NoWarn);RS2008;NU5128</NoWarn>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IsPackable>true</IsPackable>
     <PublishAot>false</PublishAot>
     <PublishTrimmed>false</PublishTrimmed>
-    <DisablePackageValidationBaseline>true</DisablePackageValidationBaseline>
     <PackageId>EricksonLopez.Pagination.Analyzers</PackageId>
     <Description>Roslyn analyzers for catching pagination bugs at compile time in EricksonLopez.Pagination.</Description>
     <PackageTags>$(CommonPackageTags);roslyn;analyzers;diagnostics;code-analysis;compile-time</PackageTags>
@@ -27,10 +27,17 @@
   </Target>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.Pagination.Analyzers.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\EricksonLopez.Pagination.Analyzers.props" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\EricksonLopez.Pagination.Analyzers.props" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>
-
-

@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.Pagination</AssemblyName>
     <RootNamespace>EricksonLopez.Pagination</RootNamespace>
     <IsPackable>true</IsPackable>
     <PackageId>EricksonLopez.Pagination</PackageId>
     <Description>Zero-allocation pagination lists and core implementations.</Description>
     <Nullable>enable</Nullable>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
     <PackageTags>$(CommonPackageTags);keyset-pagination;cursor-pagination;offset-pagination;paged-list;cursor;dynamic-filtering;native-aot;trimming</PackageTags>
@@ -34,7 +34,7 @@
     <InternalsVisibleTo Include="EricksonLopez.Pagination.MongoDB" />
     <InternalsVisibleTo Include="EricksonLopez.Pagination.MongoDB.Tests" />
     <InternalsVisibleTo Include="EricksonLopez.Pagination.Benchmarks" />
-    <InternalsVisibleTo Include="EricksonLopez.Pagination.AotTest" />
+    <InternalsVisibleTo Include="EricksonLopez.Pagination.AotSmokeTest" />
   </ItemGroup>
 
 </Project>

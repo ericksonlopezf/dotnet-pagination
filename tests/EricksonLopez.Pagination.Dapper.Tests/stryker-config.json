@@ -4,7 +4,7 @@
     "project-info": {
       "name": "EricksonLopez.Pagination.Dapper",
       "module": "EricksonLopez.Pagination.Dapper",
-      "version": "2.0.0"
+      "version": "3.0.0"
     },
     "thresholds": {
       "high": 100,
@@ -12,12 +12,12 @@
       "break": 95
     },
     "ignore-methods": [
-      "ConfigureAwait",
-      "Log*"
+      "*ConfigureAwait*"
     ],
     "reporters": [
       "html",
       "json",
+      "cleartext",
       "progress"
     ],
     "coverage-analysis": "perTest",

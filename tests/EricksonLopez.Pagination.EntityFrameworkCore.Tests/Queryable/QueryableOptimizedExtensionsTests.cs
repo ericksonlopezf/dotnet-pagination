@@ -138,12 +138,48 @@ public class QueryableOptimizedExtensionsTests
         var query = context.Entities.OrderBy(e => e.Id);
         var parameters = PaginationParameters.Create(page: 1, pageSize: 40);
 
-        // With maxPageSize=20, it should clamp to 20. 
+        // With maxPageSize=20, it should clamp to 20.
         // 20 is not > 50 so it uses deferred.
         var paged = await query.ToPagedListDeferredAsync(e => e.Id, parameters, countTotal: true, maxPageSize: 20);
 
         paged.Count.Should().Be(20);
         paged.TotalCount.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task ToPagedListDeferredAsync_SkipOverflow_ThrowsArgumentOutOfRangeException()
+    {
+        using var context = await GetDatabaseAsync();
+        var query = context.Entities.OrderBy(e => e.Id);
+        var parameters = PaginationParameters.Create(page: 21476, pageSize: 100000);
+
+        Func<Task> act = async () => await query.ToPagedListDeferredAsync(e => e.Id, parameters, countTotal: true, maxPageSize: 100000);
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task ToPagedListDeferredAsync_SmallPageSizeDeepOffset_HitsDeferredSkipOverflow()
+    {
+        using var context = await GetDatabaseAsync();
+        var query = context.Entities.OrderBy(e => e.Id);
+        var parameters = PaginationParameters.Create(page: 60_000_000, pageSize: 40);
+
+        Func<Task> act = async () => await query.ToPagedListDeferredAsync(e => e.Id, parameters, countTotal: true, deferredMaxPageSize: 50);
+        var ex = await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+        ex.WithParameterName("parameters")
+          .WithMessage("*resulting in a skip offset that exceeds int.MaxValue*");
+    }
+
+    [Fact]
+    public async Task ToPagedListDeferredAsync_WithNullMaxPageSize_UsesRequestedPageSize()
+    {
+        using var context = TestDbContext.CreateInMemory(5);
+        var result = await context.Entities
+            .OrderBy(e => e.Id)
+            .ToPagedListDeferredAsync(e => e.Id, PaginationParameters.Create(1, 3), countTotal: true, maxPageSize: null);
+
+        result.Count.Should().Be(3);
+        result.TotalCount.Should().Be(5);
     }
 }
 

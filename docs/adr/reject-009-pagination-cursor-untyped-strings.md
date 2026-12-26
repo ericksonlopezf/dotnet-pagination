@@ -1,7 +1,7 @@
 # Architectural Decision Record: REJECT-009
 
 ## Status
-Rejected
+Rejected (Historical — `CursorPaginationParameters` accepts opaque cursor strings decoded into typed keys via `ICursorDecoderRegistry` / `CursorDecoderGenerator`, while domain-typed `Cursor<TKey>` remains optional in consumer domain layers.)
 
 ## Date
 2026-09-04

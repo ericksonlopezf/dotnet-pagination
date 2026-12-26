@@ -221,11 +221,18 @@ async function verifyMutationGate({ github, context, core }) {
       const files = compareResp.data.files || [];
       changedSrcFiles = files
         .map(f => f.filename)
-        .filter(name => name.startsWith('src/'));
+        .filter(name => 
+          name.startsWith('src/') || 
+          name.startsWith('tests/') || 
+          name.startsWith('Directory.') || 
+          name.endsWith('.slnx') || 
+          name.endsWith('.sln') || 
+          name.startsWith('stryker')
+        );
 
       if (changedSrcFiles.length > 0) {
         needsStryker = true;
-        triggerReason = `Condition 3 (Code Drift): ${changedSrcFiles.length} file(s) modified in 'src/' since commit ${evaluatedCommit.substring(0, 7)}`;
+        triggerReason = `Condition 3 (Code Drift): ${changedSrcFiles.length} file(s) modified in 'src/', 'tests/', or build configuration since commit ${evaluatedCommit.substring(0, 7)}`;
         console.log(`[INFO] 🔄 ${triggerReason}. Fresh Stryker execution required.`);
       }
     } catch (err) {

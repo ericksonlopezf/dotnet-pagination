@@ -8,7 +8,6 @@
 
   <ItemGroup>
     <PackageReference Include="Ardalis.Specification.EntityFrameworkCore" />
-    <PackageReference Include="AutoQueryable" />
     <PackageReference Include="Microsoft.AspNetCore.OData" />
     <PackageReference Include="MR.AspNetCore.Pagination" />
     <PackageReference Include="MR.EntityFrameworkCore.KeysetPagination" />

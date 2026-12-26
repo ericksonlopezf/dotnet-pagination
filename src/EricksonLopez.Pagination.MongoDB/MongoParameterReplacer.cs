@@ -16,7 +16,6 @@ internal sealed class MongoParameterReplacer : ExpressionVisitor
 
     protected override Expression VisitParameter(ParameterExpression node)
     {
-        // Stryker disable once Conditional : _newParam vs base.VisitParameter tested correctly by replacement
         return node == _oldParam ? _newParam : base.VisitParameter(node);
     }
 }

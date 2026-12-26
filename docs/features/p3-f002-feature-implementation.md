@@ -18,7 +18,7 @@
 
 ## 1. Objective
 
-Implement `AsKeysetStreamAsync` extension methods on `IQueryable<T>` and `KeysetBuilder<T>` in `EricksonLopez.Pagination.EntityFrameworkCore` returning `IAsyncEnumerable<T>`, enabling seamless, constant-memory sequential data streaming across millions of records.
+Implement `AsKeysetStreamAsync` extension methods on `IQueryable<T>` and `KeysetBuilder<T>` in `EricksonLopez.Pagination.EntityFrameworkCore` returning `IAsyncEnumerable<T>`, enabling constant-memory sequential data streaming across millions of records.
 
 ---
 

@@ -15,21 +15,13 @@ using Microsoft.AspNetCore.Routing;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 2 — Full Configuration.
-/// Demonstrates: FilterParameters, SortParameters, ApplyFilter, ApplySort,
-/// PaginationParameters with explicit values, the integrated combo
-/// ToPagedListAsync(filter, sort, parameters), IFilterOperatorProvider&lt;T&gt;
-/// with custom operators, ToPagedListAsync(filter, sort, selector, parameters)
-/// with server-side projection, and PaginationSettings (global fallback constants).
-/// </summary>
 public static class Level2FullConfiguration
 {
     public static void MapLevel2Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level2").WithTags("Level 2 - Full Configuration");
 
-        // ─── 2a. Dynamic filtering with FilterParameters ──────────────────────
+        // 2a. Dynamic filtering with FilterParameters
         group.MapGet("/products/filter", async (
             [AsParameters] PaginationParameters pagination,
             [AsParameters] FilterParameters filter,
@@ -48,7 +40,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("FilterParameters + ApplyFilter: dynamic DSL filtering over entity fields");
 
-        // ─── 2b. Dynamic sorting with SortParameters ──────────────────────────
+        // 2b. Dynamic sorting with SortParameters
         group.MapGet("/products/sort", async (
             [AsParameters] PaginationParameters pagination,
             [AsParameters] SortParameters sortBy,
@@ -66,7 +58,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("SortParameters + ApplySort: multi-column dynamic sorting");
 
-        // ─── 2c. Integrated combo: filter + sort + paginate in a single call ───
+        // 2c. Integrated combo: filter + sort + paginate in a single call
         group.MapGet("/products/filter-sort", async (
             [AsParameters] PaginationParameters pagination,
             [AsParameters] FilterParameters filter,
@@ -85,7 +77,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("Integrated ToPagedListAsync: filter + sort + paginate in a single call");
 
-        // ─── 2d. PaginationParameters: explicit values and Create() factory ───
+        // 2d. PaginationParameters: explicit values and Create() factory
         group.MapGet("/products/explicit", async (
             ApplicationDbContext db,
             CancellationToken ct) =>
@@ -102,7 +94,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("PaginationParameters.Create(): programmatic creation without HTTP model binding");
 
-        // ─── 2e. SortParameters.ValidateColumnName: dynamic sort security ─────
+        // 2e. SortParameters.ValidateColumnName: dynamic sort security
         group.MapGet("/products/sort-validated", async (
             [AsParameters] PaginationParameters pagination,
             string? sortBy,
@@ -131,7 +123,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("SortParameters.ValidateColumnName: column allowlist validation to prevent sorting injection");
 
-        // ─── 2f. FilterParameters DSL with field OR conditions ────────────────
+        // 2f. FilterParameters DSL with field OR conditions
         group.MapGet("/products/filter-or", async (
             [AsParameters] PaginationParameters pagination,
             string? filter,
@@ -159,7 +151,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("FilterParameters DSL with OR: field=v1|v2 applies OR within field, AND between clauses");
 
-        // ─── 2g. ToPagedResponse with requestUri (string overload) ────────────
+        // 2g. ToPagedResponse with requestUri (string overload)
         group.MapGet("/products/response-uri", async (
             [AsParameters] PaginationParameters pagination,
             HttpRequest request,
@@ -186,7 +178,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("ToPagedResponse overloads: no links, with HttpRequest, and with custom URI string");
 
-        // ─── 2h. IFilterOperatorProvider<T> — custom filter operator ──────────
+        // 2h. IFilterOperatorProvider<T> — custom filter operator
         group.MapGet("/products/custom-operator", async (
             [AsParameters] PaginationParameters pagination,
             [AsParameters] FilterParameters filter,
@@ -216,7 +208,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("IFilterOperatorProvider<T>: extends the filter DSL with custom operators (e.g. %= fuzzy-match)");
 
-        // ─── 2i. ToPagedListAsync(Filter, Sort, Selector, Params) ─────────────
+        // 2i. ToPagedListAsync(Filter, Sort, Selector, Params)
         group.MapGet("/products/filter-sort-projected", async (
             [AsParameters] PaginationParameters pagination,
             [AsParameters] FilterParameters filter,
@@ -251,7 +243,7 @@ public static class Level2FullConfiguration
         })
         .WithSummary("ToPagedListAsync<T,TResult>(filter, sort, selector, params): complete server-side pipeline");
 
-        // ─── 2j. PaginationCoreOptions — DI configuration and effective limits ─
+        // 2j. PaginationCoreOptions — DI configuration and effective limits
         group.MapGet("/pagination-options", (Microsoft.Extensions.Options.IOptions<PaginationCoreOptions> opts) =>
         {
             var options = opts.Value;

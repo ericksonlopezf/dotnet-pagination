@@ -24,7 +24,6 @@ If you need help using `EricksonLopez.Pagination`, you can:
 | [Quality Gates](docs/quality-gates.md) | Coverage, mutation testing, and static analysis configuration |
 | [FAQ](docs/faq.md) | Frequently asked questions |
 | [ADRs](docs/adr/) | Architecture Decision Records |
-| [Roadmap](ROADMAP.md) | Feature roadmap, phase definitions, and acceptance criteria |
 
 ## Versioning
 

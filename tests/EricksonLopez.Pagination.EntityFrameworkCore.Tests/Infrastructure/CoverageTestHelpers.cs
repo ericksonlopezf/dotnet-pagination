@@ -13,6 +13,8 @@ public class CustomCursorEncoder : ICursorEncoder
 {
     public string? Encode(string? rawCursor) => rawCursor != null ? "CUSTOM-" + rawCursor : null;
     public string? Decode(string? opaqueCursor) => opaqueCursor != null && opaqueCursor.StartsWith("CUSTOM-") ? opaqueCursor.Substring(7) : opaqueCursor;
+    public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? opaqueCursor, System.Threading.CancellationToken cancellationToken = default)
+        => System.Threading.Tasks.ValueTask.FromResult(Decode(opaqueCursor));
 }
 
 public class CustomPaginationOptions : IPaginationOptions

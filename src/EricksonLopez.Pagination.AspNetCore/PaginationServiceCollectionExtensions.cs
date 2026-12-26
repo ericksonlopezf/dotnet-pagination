@@ -1,9 +1,13 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Linq;
 using EricksonLopez.Pagination;
 using EricksonLopez.Pagination.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace EricksonLopez.Pagination.AspNetCore;
 
@@ -15,25 +19,28 @@ public static class PaginationServiceCollectionExtensions
     /// <summary>
     /// Registers pagination services, options validation, and MVC model binder providers in the service collection.
     /// </summary>
+    /// <remarks>
+    /// Registers <see cref="IValidateOptions{TOptions}"/>, <see cref="ICursorEncoder"/>, <see cref="IPagedListFactory"/>,
+    /// and <see cref="ICursorPagedListFactory"/> as singletons using <c>TryAddSingleton</c>, allowing repeated calls or
+    /// prior custom registrations to remain intact. Registers <c>IHostedService</c> startup validation when the
+    /// development HMAC encoder is active.
+    /// </remarks>
     /// <param name="services">The service collection to register services into.</param>
     /// <param name="configure">An optional action to configure pagination core options.</param>
     /// <param name="configureAspNetCore">An optional action to configure ASP.NET Core-specific pagination options.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("ValidateDataAnnotations uses reflection to scan [Range] attributes on PaginationCoreOptions. This is incompatible with Native AOT trimming. Callers targeting AOT should use ValidateOnStart without ValidateDataAnnotations.")]
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddPagination(
         this IServiceCollection services,
         Action<PaginationCoreOptions>? configure = null,
         Action<PaginationAspNetCoreOptions>? configureAspNetCore = null)
     {
-        // 1. Options — validate both IValidatableObject cross-field rules AND [Range] DataAnnotations.
+        ArgumentNullException.ThrowIfNull(services);
+
+        // 1. Options — source-generated PaginationCoreOptionsValidator enforces all [Range] and IValidatableObject rules without reflection.
         var optionsBuilder = services.AddOptions<PaginationCoreOptions>();
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<PaginationCoreOptions>, PaginationCoreOptionsValidator>();
-#pragma warning disable IL2026 // ValidateDataAnnotations requires reflection — suppressed; AddPagination is marked [RequiresUnreferencedCode]
-        // Stryker disable once all : Options are already validated via registered PaginationCoreOptionsValidator
-        optionsBuilder
-            .ValidateDataAnnotations()  // enforces [Range] attributes on MaxPageSize etc.
-            .ValidateOnStart();
-#pragma warning restore IL2026
+        services.TryAddSingleton<IValidateOptions<PaginationCoreOptions>, PaginationCoreOptionsValidator>();
+        optionsBuilder.ValidateOnStart();
 
         if (configure is not null)
         {
@@ -41,19 +48,6 @@ public static class PaginationServiceCollectionExtensions
         }
 
         // 2. Cursor encoder (singleton — stateless).
-        //
-        // Design note (FIX-04): We resolve the encoder directly from the configure delegate
-        // rather than through a lazy IOptions<T> factory. This prevents a race condition in
-        // multi-tenant or hosted-service scenarios where two callers both invoke AddPagination
-        // with different encoders — TryAddSingleton only registers once, so whichever call
-        // runs first wins. By reading the encoder from the delegate eagerly (at registration
-        // time rather than at first-resolve time), the behavior is deterministic: the last
-        // winning call to configure the encoder (before BuildServiceProvider) is the one that
-        // takes effect.
-        //
-        // Callers that want to override the encoder after registration should call
-        // services.AddSingleton<ICursorEncoder>(myEncoder) BEFORE AddPagination,
-        // which will satisfy TryAddSingleton without any factory being invoked.
         ICursorEncoder? configuredEncoder = null;
         if (configure is not null)
         {
@@ -61,44 +55,41 @@ public static class PaginationServiceCollectionExtensions
             configure(probe);
             configuredEncoder = probe.Cursor.Encoder;
         }
-        bool isDevelopmentKey = false;
-        if (configuredEncoder == null)
-        {
-            // SEC-1: Secure by default. If no encoder is provided, use an HMAC encoder
-            // with a deterministic development key, and emit a warning at startup.
-            configuredEncoder = HmacCursorEncoder.DevelopmentDefault;
-            isDevelopmentKey = true;
-        }
+
+        bool preRegisteredDevEncoder = services.Any(d =>
+            d.ServiceType == typeof(ICursorEncoder)
+            && d.ImplementationInstance is HmacCursorEncoder { IsDevelopmentDefault: true });
+
+        bool isDevelopmentKey = preRegisteredDevEncoder
+            || configuredEncoder is null
+            || configuredEncoder is HmacCursorEncoder { IsDevelopmentDefault: true };
+
+        configuredEncoder ??= HmacCursorEncoder.DevelopmentDefault;
 
         services.TryAddSingleton<ICursorEncoder>(configuredEncoder);
 
         if (isDevelopmentKey)
         {
-            // Register a hosted startup action that logs the warning once ILogger is available.
-            // This defers the warning to application startup rather than DI build time,
-            // ensuring the logging infrastructure is ready and the message appears in structured logs.
-            services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp =>
-                new PaginationStartupSecurityWarning(
-                    sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, PaginationStartupSecurityWarning>(CreateSecurityWarning));
         }
 
         // 3. PagedList factories
         services.TryAddSingleton<IPagedListFactory>(DefaultPagedListFactory.Instance);
         services.TryAddSingleton<ICursorPagedListFactory>(DefaultPagedListFactory.Instance);
 
-        // 4. MVC model binder (MVC / Razor Pages / API Controllers).
-        //
-        // Design note (FIX-17): The binder is now registered by default (at index 0).
-        // When ModelBinderProviderInsertIndex is explicitly set via configureAspNetCore,
-        // that value is used instead. When configureAspNetCore is null or InsertIndex is
-        // not overridden, the default of 0 (head of the pipeline) applies.
+        // 4. ASP.NET Core options & MVC model binder (MVC / Razor Pages / API Controllers).
+        var aspNetCoreOptionsBuilder = services.AddOptions<PaginationAspNetCoreOptions>();
+        if (configureAspNetCore is not null)
+        {
+            aspNetCoreOptionsBuilder.Configure(configureAspNetCore);
+        }
+
         var aspNetCoreOptions = new PaginationAspNetCoreOptions();
         configureAspNetCore?.Invoke(aspNetCoreOptions);
         int binderIndex = aspNetCoreOptions.ModelBinderProviderInsertIndex ?? 0;
         services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options =>
         {
-            // Stryker disable once all : In IList<T>, Insert(Count, item) is functionally identical to Add(item)
-            if (binderIndex < 0 || binderIndex > options.ModelBinderProviders.Count)
+            if (binderIndex < 0 || binderIndex >= options.ModelBinderProviders.Count)
             {
                 options.ModelBinderProviders.Add(new PaginationParametersModelBinderProvider());
             }
@@ -112,15 +103,29 @@ public static class PaginationServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers the default <see cref="ICursorEncoder"/> into the service collection.
+    /// Registers the default <see cref="ICursorEncoder"/> as a singleton into the service collection.
     /// </summary>
+    /// <remarks>
+    /// Uses <c>TryAddSingleton</c> so an existing <see cref="ICursorEncoder"/> registration is preserved, and registers
+    /// a startup security check that fails closed in production environments unless a custom key is configured.
+    /// </remarks>
     /// <param name="services">The service collection to register the encoder into.</param>
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddPaginationCursorEncoder(this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.TryAddSingleton<ICursorEncoder>(HmacCursorEncoder.DevelopmentDefault);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, PaginationStartupSecurityWarning>(CreateSecurityWarning));
         return services;
     }
 
+    private static PaginationStartupSecurityWarning CreateSecurityWarning(IServiceProvider sp) =>
+        new(
+            sp.GetService<ICursorEncoder>(),
+            sp.GetService<IHostEnvironment>(),
+            sp.GetService<IOptions<PaginationCoreOptions>>()?.Value,
+            sp.GetService<ILoggerFactory>());
 }
 

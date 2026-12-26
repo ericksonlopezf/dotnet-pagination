@@ -96,7 +96,6 @@ public class ValueCoercerTests
         coerced.Should().Be(ts);
     }
 
-#if NET6_0_OR_GREATER
     [Fact]
     public void TryCoerce_DateOnly_ReturnsTrue()
     {
@@ -105,7 +104,6 @@ public class ValueCoercerTests
         result.Should().BeTrue();
         coerced.Should().Be(date);
     }
-#endif
 
     [Fact]
     public void TryCoerce_ConvertibleType_ReturnsTrue()

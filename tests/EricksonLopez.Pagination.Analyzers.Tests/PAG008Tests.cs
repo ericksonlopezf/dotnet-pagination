@@ -1,8 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
-using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.CodeAnalysis.Testing;
+using AwesomeAssertions;
 using Xunit;
 
 namespace EricksonLopez.Pagination.Analyzers.Tests;
@@ -13,9 +11,10 @@ public class PAG008Tests
     public async Task NewBase64CursorEncoder_ReportsPAG008()
     {
         var code = @"
+using EricksonLopez.Pagination.Abstractions;
+
 namespace EricksonLopez.Pagination
 {
-    public interface ICursorEncoder {}
     public class Base64CursorEncoder : ICursorEncoder {}
 }
 
@@ -28,17 +27,20 @@ public class TestClass
         var encoder = new EricksonLopez.Pagination.Base64CursorEncoder();
     }
 }";
-        var expected = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008").WithSpan(14, 23, 14, 73);
+        var expected = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008")
+            .WithSpan(15, 23, 15, 73)
+            .WithArguments("Base64CursorEncoder");
         await AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.VerifyAnalyzerAsync(code, expected);
     }
 
     [Fact]
-    public async Task GenericInvocation_WithBase64CursorEncoder_ReportsPAG008()
+    public async Task GenericInvocation_WithBase64CursorEncoder_AndAbstractionsICursorEncoder_ReportsPAG008()
     {
         var code = @"
+using EricksonLopez.Pagination.Abstractions;
+
 namespace EricksonLopez.Pagination
 {
-    public interface ICursorEncoder {}
     public class Base64CursorEncoder : ICursorEncoder {}
 }
 
@@ -56,10 +58,12 @@ public class TestClass
 {
     public void TestMethod()
     {
-        Microsoft.Extensions.DependencyInjection.ServiceExtensions.AddSingleton<EricksonLopez.Pagination.ICursorEncoder, EricksonLopez.Pagination.Base64CursorEncoder>();
+        Microsoft.Extensions.DependencyInjection.ServiceExtensions.AddSingleton<EricksonLopez.Pagination.Abstractions.ICursorEncoder, EricksonLopez.Pagination.Base64CursorEncoder>();
     }
 }";
-        var expected = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008").WithSpan(22, 9, 22, 169);
+        var expected = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008")
+            .WithSpan(23, 9, 23, 182)
+            .WithArguments("Base64CursorEncoder");
         await AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.VerifyAnalyzerAsync(code, expected);
     }
 
@@ -67,9 +71,10 @@ public class TestClass
     public async Task TypeOf_Base64CursorEncoder_ReportsPAG008()
     {
         var code = @"
+using EricksonLopez.Pagination.Abstractions;
+
 namespace EricksonLopez.Pagination
 {
-    public interface ICursorEncoder {}
     public class Base64CursorEncoder : ICursorEncoder {}
 }
 
@@ -82,17 +87,78 @@ public class TestClass
         var t = typeof(EricksonLopez.Pagination.Base64CursorEncoder);
     }
 }";
-        var expected = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008").WithSpan(14, 17, 14, 69);
+        var expected = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008")
+            .WithSpan(15, 17, 15, 69)
+            .WithArguments("Base64CursorEncoder");
         await AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.VerifyAnalyzerAsync(code, expected);
+    }
+
+    [Fact]
+    public async Task HmacDevelopmentDefault_ReportsPAG008()
+    {
+        var code = @"
+using EricksonLopez.Pagination.Abstractions;
+
+namespace EricksonLopez.Pagination
+{
+    public sealed class HmacCursorEncoder : ICursorEncoder
+    {
+        public static HmacCursorEncoder DevelopmentDefault { get; } = new();
+    }
+}
+
+namespace TestNamespace;
+
+public class TestClass
+{
+    public ICursorEncoder GetEncoder() => EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault;
+}";
+        var expected = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008")
+            .WithSpan(16, 43, 16, 104)
+            .WithArguments("HmacCursorEncoder.DevelopmentDefault");
+        await AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.VerifyAnalyzerAsync(code, expected);
+    }
+
+    [Fact]
+    public async Task AdditionalBase64Usages_DefaultIsCastGenericObjectCreation_ReportPAG008()
+    {
+        var code = @"
+using EricksonLopez.Pagination.Abstractions;
+
+namespace EricksonLopez.Pagination
+{
+    public class Base64CursorEncoder : ICursorEncoder {}
+}
+
+namespace TestNamespace;
+
+public class Wrapper<T> {}
+
+public class TestClass
+{
+    public void TestMethod(object obj)
+    {
+        var d = default(EricksonLopez.Pagination.Base64CursorEncoder);
+        var b = obj is EricksonLopez.Pagination.Base64CursorEncoder;
+        var c = (EricksonLopez.Pagination.Base64CursorEncoder)obj;
+        var w = new Wrapper<EricksonLopez.Pagination.Base64CursorEncoder>();
+    }
+}";
+        var d1 = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008").WithSpan(17, 17, 17, 70).WithArguments("Base64CursorEncoder");
+        var d2 = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008").WithSpan(18, 17, 18, 68).WithArguments("Base64CursorEncoder");
+        var d3 = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008").WithSpan(19, 17, 19, 66).WithArguments("Base64CursorEncoder");
+        var d4 = AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.Diagnostic("PAG008").WithSpan(20, 17, 20, 76).WithArguments("Base64CursorEncoder");
+        await AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.VerifyAnalyzerAsync(code, d1, d2, d3, d4);
     }
 
     [Fact]
     public async Task NewHmacCursorEncoder_DoesNotReportPAG008()
     {
         var code = @"
+using EricksonLopez.Pagination.Abstractions;
+
 namespace EricksonLopez.Pagination
 {
-    public interface ICursorEncoder {}
     public class HmacCursorEncoder : ICursorEncoder 
     {
         public HmacCursorEncoder(string key) {}
@@ -138,16 +204,33 @@ public class TestClass
         var analyzer = new ExplicitBase64CursorEncoderAnalyzer();
         var rule = analyzer.SupportedDiagnostics[0];
 
-        AwesomeAssertions.AssertionExtensions.Should(rule.Id).Be("PAG008");
-        AwesomeAssertions.AssertionExtensions.Should(rule.Title.ToString()).Be("Explicit Use of Insecure Base64CursorEncoder");
-        AwesomeAssertions.AssertionExtensions.Should(rule.MessageFormat.ToString()).Be("Explicit use of Base64CursorEncoder is insecure and vulnerable to cursor tampering. Use HmacCursorEncoder with a secret key instead.");
-        AwesomeAssertions.AssertionExtensions.Should(rule.Description.ToString()).Be("Base64 cursor encoding is vulnerable to tampering and manipulation. Configure HmacCursorEncoder with a secret key for tamper-resistant cursors.");
-        AwesomeAssertions.AssertionExtensions.Should(rule.Category).Be("Security");
-        AwesomeAssertions.AssertionExtensions.Should(rule.DefaultSeverity).Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
-        AwesomeAssertions.AssertionExtensions.Should(rule.IsEnabledByDefault).BeTrue();
-        AwesomeAssertions.AssertionExtensions.Should(rule.HelpLinkUri).Be("https://github.com/ericksonlopezf/dotnet-pagination/blob/main/SECURITY.md#known-security-boundaries");
+        rule.Id.Should().Be("PAG008");
+        rule.Title.ToString().Should().Be("Explicit Use of Insecure Cursor Encoder");
+        rule.MessageFormat.ToString().Should().Be("Explicit use of {0} is insecure and vulnerable to cursor tampering. Use HmacCursorEncoder with a secret key instead.");
+        rule.Description.ToString().Should().Be("Base64 cursor encoding and DevelopmentDefault HMAC keys are vulnerable to tampering and manipulation. Configure HmacCursorEncoder with a secret key for tamper-resistant cursors.");
+        rule.Category.Should().Be("Security");
+        rule.DefaultSeverity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
+        rule.IsEnabledByDefault.Should().BeTrue();
+        rule.HelpLinkUri.Should().Be("https://github.com/ericksonlopezf/dotnet-pagination/blob/main/SECURITY.md#known-security-boundaries");
+    }
+
+    [Fact]
+    public async Task TypeOf_NonEncoderAndArray_AndNonMatchingGenericInvocation_DoesNotReportPAG008()
+    {
+        var code = @"
+namespace TestNamespace;
+
+public class TestClass
+{
+    public static void GenericCall<T1, T2>() { }
+
+    public void TestMethod()
+    {
+        var t1 = typeof(string);
+        var t2 = typeof(int[]);
+        GenericCall<string, int[]>();
+    }
+}";
+        await AnalyzerTestVerifier<ExplicitBase64CursorEncoderAnalyzer>.VerifyAnalyzerAsync(code);
     }
 }
-
-
-

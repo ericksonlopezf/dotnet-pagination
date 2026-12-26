@@ -46,6 +46,11 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        if (!_fixture.IsDockerAvailable || _fixture.Container == null)
+        {
+            return;
+        }
+
         _client = new MongoClient(_fixture.Container.GetConnectionString());
         var database = _client.GetDatabase("testdb_" + Guid.NewGuid().ToString("N")); // isolated db for each test
         _collection = database.GetCollection<TestDocument>("testdocs");
@@ -73,9 +78,15 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    [Fact]
+    private void EnsureDockerAvailable()
+    {
+        Skip.If(!_fixture.IsDockerAvailable || _fixture.Container == null, "Docker is not available on this host.");
+    }
+
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_OnCollection_WithFilter_FiltersAndPaginates()
     {
+        EnsureDockerAvailable();
         var filter = Builders<TestOidDocument>.Filter.Gt(x => x.Value, 50);
         var pagedList = await _oidCollection.ToCursorPagedListAsync(
             filter,
@@ -87,9 +98,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.All(x => x.Value > 50).Should().BeTrue();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedListAsync_WithCountTotal_ReturnsCorrectPage()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Create(page: 1, pageSize: 10);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -101,9 +113,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasNextPage.Should().BeTrue();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedListAsync_WithoutCountTotal_ReturnsCorrectPage()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Create(page: 1, pageSize: 10);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -115,9 +128,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasNextPage.Should().BeTrue();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedListAsync_WithoutCountTotal_LastPage_HasNoNextPage()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Create(page: 3, pageSize: 10);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -129,9 +143,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasNextPage.Should().BeFalse();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedListAsync_EmptyResult_WithCountTotal_ReturnsEmpty()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Create(page: 1, pageSize: 10);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Eq(x => x.Id, 100))
@@ -142,9 +157,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasNextPage.Should().BeFalse();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedListAsync_WithoutCountTotal_ExactPageSizeRemaining_HasNoNextPage()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Create(page: 1, pageSize: 25);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -154,9 +170,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasNextPage.Should().BeFalse();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedListAsync_MaxPageSize_ClampsPageSize()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Create(page: 1, pageSize: 10000);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -166,9 +183,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.PageSize.Should().Be(5);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_ValueTypeKey_FirstPage()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=10", null);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -183,9 +201,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasNextPage.Should().BeTrue();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_MaxPageSize_ClampsPageSize()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=100", null);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -198,9 +217,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.Count.Should().Be(5);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_WithProjection_ProjectsCorrectly()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=10", null);
 
         var pagedList = await _collection.AsQueryable()
@@ -214,9 +234,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList[0].NameUpper.Should().Be("DOC 1");
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_WithProjection_MaxPageSize_ClampsPageSize()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=100", null);
 
         var pagedList = await _collection.AsQueryable()
@@ -229,9 +250,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.Count.Should().Be(5);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_WithProjection_BackwardPagination()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("last=10", null) with { Before = EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault.Encode("20") };
 
         var pagedList = await _collection.AsQueryable()
@@ -245,9 +267,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList[^1].Id.Should().Be(19);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_WithAfter()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=10", null) with { After = EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault.Encode("10") };
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -262,9 +285,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasPreviousPage.Should().BeTrue();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_BackwardPagination()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("last=10", null) with { Before = EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault.Encode("20") };
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -279,9 +303,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.HasPreviousPage.Should().BeTrue();
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_Descending()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=10", null) with { After = EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault.Encode("20") };
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -295,9 +320,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList[^1].Id.Should().Be(10);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_Backward_Descending()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("last=10", null) with { Before = EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault.Encode("10") };
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -311,9 +337,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList[^1].Id.Should().Be(11);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_ReferenceTypeKey_FirstPage()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=10", null);
 
         var pagedList = await _collection.Find(Builders<TestDocument>.Filter.Empty)
@@ -325,9 +352,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         pagedList.Count.Should().Be(10);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedAsyncEnumerable_MaxPageSizeNull_UsesParameterSize()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Parse("page=1&pageSize=10", null);
         var items = new List<TestDocument>();
 
@@ -340,9 +368,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         items.Should().HaveCount(10);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToPagedAsyncEnumerable_MaxPageSizeExceeded_UsesMaxPageSize()
     {
+        EnsureDockerAvailable();
         var parameters = PaginationParameters.Parse("page=1&pageSize=100", null);
         var items = new List<TestDocument>();
 
@@ -355,9 +384,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         items.Should().HaveCount(5);
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task ToCursorPagedListAsync_WithCustomFactory_UsesFactory()
     {
+        EnsureDockerAvailable();
         var parameters = CursorPaginationParameters.Parse("first=10", null);
         var factory = new FakeFactory();
 
@@ -380,27 +410,27 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public void ApplySort_FieldTooLong_IgnoresField()
+    [SkippableFact]
+    public void ApplySort_FieldTooLong_ThrowsInvalidOperationException()
     {
+        EnsureDockerAvailable();
         var longName = new string('a', 129);
         var parameters = SortParameters.Parse(longName, null);
 
-        var query = _collection.AsQueryable().ApplySort(parameters, EricksonLopez.Pagination.Abstractions.SortDirection.Ascending, x => x.Id);
+        var act = () => _collection.AsQueryable().ApplySort(parameters, EricksonLopez.Pagination.Abstractions.SortDirection.Ascending, x => x.Id);
 
-        // It ignores the long field and applies the default sort
-        query.ToString().Should().Contain("_id");
+        act.Should().Throw<InvalidOperationException>();
     }
 
-    [Fact]
-    public void ApplySort_FieldNotFound_IgnoresField()
+    [SkippableFact]
+    public void ApplySort_FieldNotFound_ThrowsInvalidOperationException()
     {
+        EnsureDockerAvailable();
         var parameters = SortParameters.Parse("NonExistentField", null);
 
-        var query = _collection.AsQueryable().ApplySort(parameters, EricksonLopez.Pagination.Abstractions.SortDirection.Ascending, x => x.Id);
+        var act = () => _collection.AsQueryable().ApplySort(parameters, EricksonLopez.Pagination.Abstractions.SortDirection.Ascending, x => x.Id);
 
-        // It ignores the non-existent field and applies the default sort
-        query.ToString().Should().Contain("_id");
+        act.Should().Throw<InvalidOperationException>();
     }
 
     private sealed class TestObjectIdDoc
@@ -410,9 +440,10 @@ public class FindFluentPaginationExtensionsTests : IAsyncLifetime
         public string Name { get; set; } = string.Empty;
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task MongoObjectIdPaginationExtensions_ToCursorPagedListAsync_WithRealCollection_Works()
     {
+        EnsureDockerAvailable();
         var database = _client.GetDatabase("testdb_oid_" + Guid.NewGuid().ToString("N"));
         var collection = database.GetCollection<TestObjectIdDoc>("oid_docs");
 

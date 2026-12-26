@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace EricksonLopez.Pagination.Analyzers;
 
 /// <summary>
-/// Provides a diagnostic analyzer that recommends installing the source generators package for optimal performance.
+/// Provides a diagnostic analyzer that recommends installing the source generators package for Native AOT and trimming scenarios.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SourceGeneratorRecommendationAnalyzer : DiagnosticAnalyzer
@@ -27,33 +27,47 @@ public sealed class SourceGeneratorRecommendationAnalyzer : DiagnosticAnalyzer
         Category,
         DiagnosticSeverity.Info,
         isEnabledByDefault: true,
-        description: "Source generators generate optimized cursor decoders at compile time, eliminating runtime reflection and making the code compatible with NativeAOT.");
+        description: "Source generators generate optimized cursor decoders at compile time, eliminating runtime reflection and making the code compatible with NativeAOT.",
+        helpLinkUri: "https://github.com/ericksonlopezf/dotnet-pagination/blob/main/src/EricksonLopez.Pagination.Analyzers/README.md#pag005");
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
-    // Stryker disable all : Roslyn analyzer registration boilerplate
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        context.RegisterCompilationStartAction(compilationContext =>
+        context.RegisterCompilationStartAction(static compilationContext =>
         {
-            // Check if the source generator type exists in the compilation
-            var generatedType = compilationContext.Compilation.GetTypeByMetadataName("EricksonLopez.Pagination.Generated.CursorDecoderServiceCollectionExtensions");
+            var generatedRegistry = compilationContext.Compilation.GetTypeByMetadataName("EricksonLopez.Pagination.Generated.CursorDecoderRegistryFactory");
+            var legacyGeneratedType = compilationContext.Compilation.GetTypeByMetadataName("EricksonLopez.Pagination.Generated.CursorDecoderServiceCollectionExtensions");
+            if (generatedRegistry is not null || legacyGeneratedType is not null)
+                return;
 
-            // If it exists, the source generator is installed and running
-            if (generatedType != null)
+            if (!IsAotOrTrimmingEnabled(compilationContext.Options.AnalyzerConfigOptionsProvider.GlobalOptions))
                 return;
 
             compilationContext.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
         });
     }
-    // Stryker restore all
 
-    private void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
+    private static bool IsAotOrTrimmingEnabled(AnalyzerConfigOptions globalOptions)
+    {
+        return IsTrueProperty(globalOptions, "build_property.PublishAot") ||
+               IsTrueProperty(globalOptions, "build_property.PublishTrimmed") ||
+               IsTrueProperty(globalOptions, "build_property.IsAotCompatible") ||
+               IsTrueProperty(globalOptions, "build_property.EnableAotAnalyzer");
+    }
+
+    private static bool IsTrueProperty(AnalyzerConfigOptions options, string key)
+    {
+        return options.TryGetValue(key, out var value) &&
+               string.Equals(value?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
 
@@ -61,13 +75,13 @@ public sealed class SourceGeneratorRecommendationAnalyzer : DiagnosticAnalyzer
             return;
 
         var methodName = memberAccess.Name.Identifier.Text;
-        if (methodName != "ToCursorPagedListAsync" && methodName != "ToCursorPagedList")
+        if (methodName is not ("ToCursorPagedListAsync" or "ToCursorPagedList"))
             return;
 
-        // If we reach here, a cursor pagination method is called, but the source generator output is missing.
-        // We report the diagnostic on the method name identifier.
+        var methodSymbol = context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol as IMethodSymbol;
+        if (!AnalyzerHelpers.IsPaginationMethod(methodSymbol))
+            return;
+
         context.ReportDiagnostic(Diagnostic.Create(Rule, memberAccess.Name.GetLocation()));
     }
 }
-
-

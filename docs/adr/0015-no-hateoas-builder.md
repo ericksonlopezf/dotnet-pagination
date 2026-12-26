@@ -46,7 +46,7 @@ HATEOAS link generation belongs to the **application layer** (controller or endp
 
 The correct implementation pattern is:
 ```csharp
-var paged = await dbContext.Products.ToPagedListAsync(request, ct);
+var paged = await dbContext.Products.OrderBy(p => p.Id).ToPagedListAsync(request, cancellationToken: ct);
 return new
 {
     Items = paged.Items,

@@ -47,23 +47,49 @@ public class PaginationGrpcExtensionsTests
     }
 
     [Fact]
-    public void ToParameters_FromPaginationParametersMessage_Negative_ReturnsDefaults()
+    public void ToParameters_FromPaginationParametersMessage_NegativeOrZero_ThrowsArgumentOutOfRangeException()
     {
-        var message = new PaginationParametersMessage { Page = -1, PageSize = -5 };
-        var result = message.ToParameters();
+        var negPage = new PaginationParametersMessage { Page = -1, PageSize = 10 };
+        Action act1 = () => negPage.ToParameters();
+        act1.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*Page must be at least 1.*");
 
-        result.Page.Should().Be(1);
-        result.PageSize.Should().Be(10);
+        var negSize = new PaginationParametersMessage { Page = 1, PageSize = -5 };
+        Action act2 = () => negSize.ToParameters();
+        act2.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*PageSize must be at least 1.*");
+
+        var zeroPage = new PaginationParametersMessage { Page = 0 };
+        Action act3 = () => zeroPage.ToParameters();
+        act3.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*Page must be at least 1.*");
+
+        var zeroSize = new PaginationParametersMessage { PageSize = 0 };
+        Action act4 = () => zeroSize.ToParameters();
+        act4.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*PageSize must be at least 1.*");
     }
 
     [Fact]
-    public void ToParameters_FromPaginationParametersMessage_Zero_ReturnsDefaults()
+    public void ToParameters_FromPaginationParametersMessage_UnsetFields_ReturnsOptionsOrDefaults()
     {
-        var message = new PaginationParametersMessage { Page = 0, PageSize = 0 };
+        var message = new PaginationParametersMessage();
         var result = message.ToParameters();
 
         result.Page.Should().Be(1);
         result.PageSize.Should().Be(10);
+
+        var options = Substitute.For<IPaginationOptions>();
+        options.DefaultPageSize.Returns(25);
+        options.MaxPageSize.Returns(100);
+        var withOptions = message.ToParameters(options);
+
+        withOptions.Page.Should().Be(1);
+        withOptions.PageSize.Should().Be(25);
     }
 
     [Fact]
@@ -143,21 +169,27 @@ public class PaginationGrpcExtensionsTests
     }
 
     [Fact]
-    public void ToParameters_FromCursorPaginationParametersMessage_Zero_ReturnsEmpty()
+    public void ToParameters_FromCursorPaginationParametersMessage_UnsetFields_ReturnsEmpty_And_ExplicitZeroThrows()
     {
-        var message = new CursorPaginationParametersMessage
-        {
-            First = 0,
-            After = "",
-            Last = 0,
-            Before = string.Empty
-        };
-        var result = message.ToParameters();
+        var unsetMessage = new CursorPaginationParametersMessage();
+        var result = unsetMessage.ToParameters();
 
         result.First.Should().BeNull();
         result.After.Should().BeNull();
         result.Last.Should().BeNull();
         result.Before.Should().BeNull();
+
+        var zeroFirst = new CursorPaginationParametersMessage { First = 0 };
+        Action act1 = () => zeroFirst.ToParameters();
+        act1.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameter 'First' must be greater than zero.*");
+
+        var zeroLast = new CursorPaginationParametersMessage { Last = 0 };
+        Action act2 = () => zeroLast.ToParameters();
+        act2.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameter 'Last' must be greater than zero.*");
     }
 
     [Fact]
@@ -243,14 +275,45 @@ public class PaginationGrpcExtensionsTests
     }
 
     [Fact]
-    public void ToMessage_FromICursorPagedList_NullCursors_ReturnsEmptyString()
+    public void ToMessage_FromICursorPagedList_NullCursors_PreservesAbsence()
     {
         var pagedList = CursorPagedList<string>.Create(new List<string>(), null, null, false, false);
 
         var message = pagedList.ToMessage();
 
-        message.StartCursor.Should().BeEmpty();
-        message.EndCursor.Should().BeEmpty();
+        message.HasStartCursor.Should().BeFalse();
+        message.HasEndCursor.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ToMessage_FromIPagedList_ZeroCount_DistinguishesZeroFromNull()
+    {
+        var withZeroCount = PagedList<string>.WithCount(Array.Empty<string>(), new PaginationParameters { Page = 1, PageSize = 10 }, 0);
+        var msg = withZeroCount.ToMessage();
+
+        msg.HasTotalCount.Should().BeTrue();
+        msg.TotalCount.Should().Be(0);
+        msg.HasTotalPages.Should().BeTrue();
+        msg.TotalPages.Should().Be(0);
+    }
+
+    [Fact]
+    public void ToParameters_FromCursorPaginationParametersMessage_ConflictingCombinations_ThrowArgumentException()
+    {
+        Action actFirstBefore = () => new CursorPaginationParametersMessage { First = 10, Before = "b" }.ToParameters();
+        actFirstBefore.Should().Throw<ArgumentException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameters 'First' and 'Before' cannot be combined.*");
+
+        Action actLastAfter = () => new CursorPaginationParametersMessage { Last = 10, After = "a" }.ToParameters();
+        actLastAfter.Should().Throw<ArgumentException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameters 'Last' and 'After' cannot be combined.*");
+
+        Action actAfterBefore = () => new CursorPaginationParametersMessage { After = "a", Before = "b" }.ToParameters();
+        actAfterBefore.Should().Throw<ArgumentException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameters 'After' and 'Before' are mutually exclusive.*");
     }
     [Fact]
     public void ToParameters_FromPaginationParametersMessage_ExceedsMax_ThrowsArgumentOutOfRangeException()
@@ -288,7 +351,9 @@ public class PaginationGrpcExtensionsTests
     {
         var message = new FilterParametersMessage { Value = new string('a', FilterParameters.AbsoluteMaxLength + 1) };
         Action act = () => message.ToParameters();
-        act.Should().Throw<ArgumentException>().WithMessage($"*{FilterParameters.AbsoluteMaxLength}*");
+        act.Should().Throw<ArgumentException>()
+            .WithParameterName("message")
+            .WithMessage($"*The filter string exceeds the maximum allowed length of {FilterParameters.AbsoluteMaxLength} characters.*");
     }
 
     [Fact]
@@ -305,6 +370,19 @@ public class PaginationGrpcExtensionsTests
         var message = new SortParametersMessage { Value = "   " };
         var result = message.ToParameters();
         result.Should().Be(SortParameters.Empty);
+    }
+
+    [Fact]
+    public void ToParameters_FromSortParametersMessage_ExceedsMaxLength_ThrowsArgumentException()
+    {
+        var validBoundary = new SortParametersMessage { Value = new string('a', 5_000) };
+        validBoundary.ToParameters().Value.Should().Be(validBoundary.Value);
+
+        var oversized = new SortParametersMessage { Value = new string('a', 5_001) };
+        Action act = () => oversized.ToParameters();
+        act.Should().Throw<ArgumentException>()
+            .WithParameterName("message")
+            .WithMessage("*The sort string exceeds the maximum allowed length of 5000 characters.*");
     }
 
     [Fact]
@@ -348,6 +426,11 @@ public class PaginationGrpcExtensionsTests
         result.Should().BeSameAs(response);
         configuredMetadata.Should().NotBeNull();
         configuredMetadata!.Page.Should().Be(1);
+        configuredMetadata.PageSize.Should().Be(10);
+        configuredMetadata.HasPreviousPage.Should().BeFalse();
+        configuredMetadata.HasNextPage.Should().BeFalse();
+        configuredMetadata.HasTotalCount.Should().BeFalse();
+        configuredMetadata.HasTotalPages.Should().BeFalse();
     }
 
     [Fact]
@@ -383,6 +466,9 @@ public class PaginationGrpcExtensionsTests
         result.Should().BeSameAs(response);
         configuredMetadata.Should().NotBeNull();
         configuredMetadata!.StartCursor.Should().Be("start");
+        configuredMetadata.EndCursor.Should().Be("end");
+        configuredMetadata.HasPreviousPage.Should().BeTrue();
+        configuredMetadata.HasNextPage.Should().BeFalse();
     }
 
     [Fact]
@@ -453,6 +539,63 @@ public class PaginationGrpcExtensionsTests
         var message = new FilterParametersMessage { Value = new string('a', FilterParameters.AbsoluteMaxLength) };
         var result = message.ToParameters();
         result.Value.Should().Be(message.Value);
+    }
+
+    [Fact]
+    public void ToParameters_FromPaginationParametersMessage_NullWithOptions_UsesConfiguredDefaultPageSize()
+    {
+        PaginationParametersMessage? message = null;
+        var options = Substitute.For<IPaginationOptions>();
+        options.DefaultPageSize.Returns(42);
+
+        var result = message.ToParameters(options);
+
+        result.Page.Should().Be(1);
+        result.PageSize.Should().Be(42);
+    }
+
+    [Fact]
+    public void ToParameters_FromCursorPaginationParametersMessage_EmptyStringsNormalizedToNull_AndNegativeSoloThrow()
+    {
+        var withEmptyAfter = new CursorPaginationParametersMessage { Last = 5, After = "" };
+        var resLast = withEmptyAfter.ToParameters();
+        resLast.Last.Should().Be(5);
+        resLast.After.Should().BeNull();
+
+        var withEmptyBefore = new CursorPaginationParametersMessage { First = 5, Before = "" };
+        var resFirst = withEmptyBefore.ToParameters();
+        resFirst.First.Should().Be(5);
+        resFirst.Before.Should().BeNull();
+
+        var withWhitespaceAfter = new CursorPaginationParametersMessage { Last = 5, After = "   " };
+        var resWhitespaceAfter = withWhitespaceAfter.ToParameters();
+        resWhitespaceAfter.Last.Should().Be(5);
+        resWhitespaceAfter.After.Should().BeNull();
+
+        var withWhitespaceBefore = new CursorPaginationParametersMessage { First = 5, Before = "   " };
+        var resWhitespaceBefore = withWhitespaceBefore.ToParameters();
+        resWhitespaceBefore.First.Should().Be(5);
+        resWhitespaceBefore.Before.Should().BeNull();
+
+        Action soloNegFirst = () => new CursorPaginationParametersMessage { First = -2 }.ToParameters();
+        soloNegFirst.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameters 'First' and 'Last' cannot be negative.*");
+
+        Action soloNegLast = () => new CursorPaginationParametersMessage { Last = -2 }.ToParameters();
+        soloNegLast.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameters 'First' and 'Last' cannot be negative.*");
+
+        Action lastExceedsDefaultMax = () => new CursorPaginationParametersMessage { Last = 1001 }.ToParameters();
+        lastExceedsDefaultMax.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("message")
+            .WithMessage("*cannot exceed 1000.*");
+
+        Action firstLastConflict = () => new CursorPaginationParametersMessage { First = 5, Last = 5 }.ToParameters();
+        firstLastConflict.Should().Throw<ArgumentException>()
+            .WithParameterName("message")
+            .WithMessage("*Cursor connection parameters 'First' and 'Last' are mutually exclusive.*");
     }
 
     [Fact]

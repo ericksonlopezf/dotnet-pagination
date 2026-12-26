@@ -7,7 +7,7 @@
 
 ## 1. What is EricksonLopez.Pagination?
 
-`EricksonLopez.Pagination` is a high-performance .NET library (compatible with .NET 8, .NET 9, and .NET 10) providing unified support for:
+`EricksonLopez.Pagination` is a high-performance .NET 10 LTS library (`net10.0`) providing unified support for:
 - **Offset Pagination** (`OFFSET...FETCH` / `LIMIT...OFFSET`) with exact total count or countless ($N+1$ probe) mode.
 - **Keyset (Cursor) Pagination** with multi-column type safety, constant $O(\log N)$ complexity, and immunity to data drift.
 - **Tamper-Proof Cryptographic Cursors** signed with HMAC-SHA256, configurable expiration (TTL), and replay attack prevention (`ICursorReplayStore`).
@@ -53,7 +53,7 @@ In traditional .NET API development, pagination is frequently implemented with a
 | **HMAC-SHA256 Signed Cursors** | ✅ Yes | ❌ No | ❌ No | ❌ No |
 | **Replay Attack Protection** | ✅ Yes (`ICursorReplayStore`) | ❌ No | ❌ No | ❌ No |
 | **Cached AST Filter DSL** | ✅ Yes (`ExpressionCache`) | ❌ No | ✅ Yes | ✅ Yes |
-| **Roslyn Analyzers (PAG001–PAG007)** | ✅ Yes | ❌ No | ❌ No | ❌ No |
+| **Roslyn Analyzers (PAG001–PAG008)** | ✅ Yes | ❌ No | ❌ No | ❌ No |
 | **Multi-Provider (EF, Dapper, Mongo, Cosmos)** | ✅ Yes | ❌ EF / IEnumerable only | ❌ EF / basic Dapper | ❌ EF Core only |
 | **Native AOT Ready** | ✅ Yes | ❌ No | ❌ No | ❌ No |
 

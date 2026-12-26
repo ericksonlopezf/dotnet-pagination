@@ -1,5 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Collections;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
@@ -36,7 +38,6 @@ public class SortParametersTests
         SortParameters.From("abc").ToString().Should().Be("abc");
     }
 
-#if NET7_0_OR_GREATER
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
@@ -75,13 +76,20 @@ public class SortParametersTests
     }
 
     [Fact]
-    public void TryParse_ShouldReturnFalse_ForEmptyPart()
+    public void TryParse_ShouldReturnTrue_AndIgnoreEmptyPart()
     {
         // Verifies the branch where part.IsEmpty is true
         var value = "name asc,,age desc";
         var success = SortParameters.TryParse(value, null, out var result);
         success.Should().BeTrue(); // It should ignore empty parts!
         result.Value.Should().Be(value);
+    }
+
+    [Fact]
+    public void Parse_NullInput_ShouldThrowArgumentNullException()
+    {
+        Action act = () => SortParameters.Parse(null!, null);
+        act.Should().Throw<ArgumentNullException>().WithParameterName("s");
     }
 
     [Theory]
@@ -140,7 +148,6 @@ public class SortParametersTests
         var result = SortParameters.Parse(value, null);
         result.Value.Should().Be(value);
     }
-#endif
 
     [Fact]
     public void ValidateColumnName_ValidName_ShouldNotThrow()
@@ -186,10 +193,72 @@ public class SortParametersTests
     [Fact]
     public void ValidateColumnName_AllowListBypassesRegex_WhenValid()
     {
-        // Name;Drop is invalid per regex, but allowlist takes precedence
+        // SEC-02 remediation: Name;Drop is invalid per regex, syntax check rejects it even if present in allowlist
         var allowed = new[] { "Name;Drop" };
         var act = () => SortParameters.ValidateColumnName("Name;Drop", allowed);
+        act.Should().Throw<ArgumentException>().WithMessage("*Invalid characters in sort column name*");
+    }
+
+    [Theory]
+    [InlineData("Customer.Age; DROP TABLE Users--")]
+    [InlineData("Customer.Id OR 1=1")]
+    [InlineData("Customer.Name'--")]
+    [InlineData("Customer./*comment*/Age")]
+    public void ValidateColumnName_WithAllowList_SqlInjectionInSubSegment_ThrowsArgumentException(string maliciousColumn)
+    {
+        var allowed = new[] { "Customer" };
+        var act = () => SortParameters.ValidateColumnName(maliciousColumn, allowed);
+        act.Should().Throw<ArgumentException>()
+           .WithMessage("*Invalid characters in sort column name*");
+    }
+
+    [Fact]
+    public void ValidateColumnName_WithIReadOnlySet_SqlInjectionInSubSegment_ThrowsArgumentException()
+    {
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Customer" };
+        var act = () => SortParameters.ValidateColumnName("Customer.Age; DROP TABLE Users--", (IReadOnlySet<string>)allowed);
+        act.Should().Throw<ArgumentException>()
+           .WithMessage("*Invalid characters in sort column name*");
+    }
+
+    [Fact]
+    public void ValidateColumnName_WithAllowList_ExceedsMaxLength_ThrowsArgumentException()
+    {
+        var allowed = new[] { "Customer" };
+        var maliciousColumn = "Customer." + new string('a', 200); // 209 chars
+        var act = () => SortParameters.ValidateColumnName(maliciousColumn, allowed);
+        act.Should().Throw<ArgumentException>()
+           .WithMessage("*exceeds the maximum allowed length of 200 characters*");
+    }
+
+    [Fact]
+    public void ValidateColumnName_WithIReadOnlySet_ExceedsMaxLength_ThrowsArgumentException()
+    {
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Customer" };
+        var maliciousColumn = "Customer." + new string('a', 200); // 209 chars
+        var act = () => SortParameters.ValidateColumnName(maliciousColumn, (IReadOnlySet<string>)allowed);
+        act.Should().Throw<ArgumentException>()
+           .WithMessage("*exceeds the maximum allowed length of 200 characters*");
+    }
+
+    [Theory]
+    [InlineData("Customer.Address.City")]
+    [InlineData("Customer.Name")]
+    [InlineData("Customer.Account_Balance")]
+    public void ValidateColumnName_WithAllowList_ValidNestedProperty_RootMatch_Succeeds(string validColumn)
+    {
+        var allowed = new[] { "Customer" };
+        var act = () => SortParameters.ValidateColumnName(validColumn, allowed);
         act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void ValidateColumnName_WithAllowList_ValidIdentifierNotInAllowList_ThrowsInvalidOperationException()
+    {
+        var allowed = new[] { "Customer" };
+        var act = () => SortParameters.ValidateColumnName("SecretData", allowed);
+        act.Should().Throw<InvalidOperationException>()
+           .WithMessage("*Sorting on property 'SecretData' is not permitted.*");
     }
 
     [Fact]
@@ -354,6 +423,75 @@ public class SortParametersTests
         var name = new string('A', len);
         Action act = () => SortParameters.ValidateColumnName(name);
         act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void ValidateColumnName_WithFrozenSet_ExactAndRootMatch_ShouldSucceedAndRejectDisallowed()
+    {
+        var frozen = new[] { "Customer", "Order.Id" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+        Action rootMatch = () => SortParameters.ValidateColumnName("customer.address.city", (IReadOnlySet<string>)frozen);
+        rootMatch.Should().NotThrow();
+
+        Action exactDotMatch = () => SortParameters.ValidateColumnName("order.id", (IReadOnlySet<string>)frozen);
+        exactDotMatch.Should().NotThrow();
+
+        Action disallowedDot = () => SortParameters.ValidateColumnName("Order.Total", (IReadOnlySet<string>)frozen);
+        disallowedDot.Should().Throw<InvalidOperationException>().WithMessage("*Sorting on property 'Order.Total' is not permitted.*");
+
+        Action disallowedPlain = () => SortParameters.ValidateColumnName("Secret", (IReadOnlySet<string>)frozen);
+        disallowedPlain.Should().Throw<InvalidOperationException>().WithMessage("*Sorting on property 'Secret' is not permitted.*");
+    }
+
+    [Fact]
+    public void ValidateColumnName_WithCustomReadOnlySetFallback_ExactAndRootMatch_ShouldSucceedAndRejectDisallowed()
+    {
+        IReadOnlySet<string> customSet = new CustomReadOnlyStringSet("Customer", "Order.Id");
+
+        Action rootMatch = () => SortParameters.ValidateColumnName("customer.address.city", customSet);
+        rootMatch.Should().NotThrow();
+
+        Action exactDotMatch = () => SortParameters.ValidateColumnName("order.id", customSet);
+        exactDotMatch.Should().NotThrow();
+
+        Action disallowedDot = () => SortParameters.ValidateColumnName("Order.Total", customSet);
+        disallowedDot.Should().Throw<InvalidOperationException>().WithMessage("*Sorting on property 'Order.Total' is not permitted.*");
+
+        Action disallowedPlain = () => SortParameters.ValidateColumnName("Secret", customSet);
+        disallowedPlain.Should().Throw<InvalidOperationException>().WithMessage("*Sorting on property 'Secret' is not permitted.*");
+    }
+
+    [Fact]
+    public void ValidateColumnName_WithHashSetCustomComparerWithoutAlternateLookup_FallsBackCleanly()
+    {
+        var hashSet = new HashSet<string>(new NonAlternateCaseInsensitiveComparer()) { "Customer", "Order.Id" };
+
+        Action rootMatch = () => SortParameters.ValidateColumnName("customer.name", (IReadOnlySet<string>)hashSet);
+        rootMatch.Should().NotThrow();
+
+        Action disallowed = () => SortParameters.ValidateColumnName("Secret", (IReadOnlySet<string>)hashSet);
+        disallowed.Should().Throw<InvalidOperationException>();
+    }
+
+    private sealed class NonAlternateCaseInsensitiveComparer : IEqualityComparer<string>
+    {
+        public bool Equals(string? x, string? y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase);
+        public int GetHashCode(string obj) => StringComparer.OrdinalIgnoreCase.GetHashCode(obj);
+    }
+
+    private sealed class CustomReadOnlyStringSet(params string[] items) : IReadOnlySet<string>
+    {
+        private readonly HashSet<string> _inner = new(items, StringComparer.OrdinalIgnoreCase);
+        public int Count => _inner.Count;
+        public bool Contains(string item) => _inner.Contains(item);
+        public bool IsProperSubsetOf(IEnumerable<string> other) => _inner.IsProperSubsetOf(other);
+        public bool IsProperSupersetOf(IEnumerable<string> other) => _inner.IsProperSupersetOf(other);
+        public bool IsSubsetOf(IEnumerable<string> other) => _inner.IsSubsetOf(other);
+        public bool IsSupersetOf(IEnumerable<string> other) => _inner.IsSupersetOf(other);
+        public bool Overlaps(IEnumerable<string> other) => _inner.Overlaps(other);
+        public bool SetEquals(IEnumerable<string> other) => _inner.SetEquals(other);
+        public IEnumerator<string> GetEnumerator() => _inner.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }
 

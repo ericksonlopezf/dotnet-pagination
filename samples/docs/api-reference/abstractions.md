@@ -195,6 +195,7 @@ Contract for cursor serialization, encryption, and verification.
 - **Methods:**
   - `string? Encode(string? rawCursor)`
   - `string? Decode(string? opaqueCursor)`
+  - `ValueTask<string?> DecodeAsync(string? opaqueCursor, CancellationToken cancellationToken = default)`
 
 ### `ICursorReplayStore`
 Contract for distributed or in-memory cursor replay detection.

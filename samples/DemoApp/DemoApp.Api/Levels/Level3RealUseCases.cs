@@ -15,19 +15,13 @@ using Microsoft.AspNetCore.Routing;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 3 — Real Use Cases.
-/// Demonstrates: Keyset pagination, PagedList factories (WithCount/WithoutCount/Empty),
-/// Map() and LazyMap() over IPagedList and ICursorPagedList, type-safe ToCursorPagedResponse,
-/// and PagedList&lt;T&gt;.Empty() for optimal zero-allocation empty returns.
-/// </summary>
 public static class Level3RealUseCases
 {
     public static void MapLevel3Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level3").WithTags("Level 3 - Real Use Cases");
 
-        // ─── 3a. Keyset Pagination O(log n) — recommended for large datasets ─
+        // 3a. Keyset Pagination O(log n) — recommended for large datasets
         group.MapGet("/products/keyset", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -47,7 +41,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("Keyset Pagination O(log n): KeysetBuilder with type-safe ToCursorPagedResponse");
 
-        // ─── 3b. Counted offset pagination with TotalCount ───────────────────
+        // 3b. Counted offset pagination with TotalCount
         group.MapGet("/products/counted", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -74,7 +68,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("ICountedPagedList.ExactTotalCount: type-safe access to exact total record count");
 
-        // ─── 3b2. ICountedPagedList<T>.Map() — projection preserving ExactTotalCount ─
+        // 3b2. ICountedPagedList<T>.Map() — projection preserving ExactTotalCount
         group.MapGet("/products/counted-map", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -102,7 +96,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("ICountedPagedList<T>.Map(): overload that preserves ExactTotalCount during projection");
 
-        // ─── 3c. Count-less offset pagination — optimized for large tables ───
+        // 3c. Count-less offset pagination — optimized for large tables
         group.MapGet("/products/countless", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -118,7 +112,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("Count-less pagination: countTotal=false for maximum throughput");
 
-        // ─── 3d. PagedList.Map() — item projection preserving metadata ────────
+        // 3d. PagedList.Map() — item projection preserving metadata
         group.MapGet("/products/map", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -134,7 +128,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("PagedList.Map(): item projection while preserving pagination metadata");
 
-        // ─── 3e. PagedList.LazyMap() — deferred projection without allocation ─
+        // 3e. PagedList.LazyMap() — deferred projection without allocation
         group.MapGet("/products/lazy-map", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -151,7 +145,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("PagedList.LazyMap(): deferred projection without prior allocation");
 
-        // ─── 3f. Manual PagedList construction with factories ─────────────────
+        // 3f. Manual PagedList construction with factories
         group.MapGet("/products/manual-factory", (
             [AsParameters] PaginationParameters pagination) =>
         {
@@ -175,7 +169,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("PagedList<T> factories: WithCount(), WithoutCount(), Empty() for manual construction");
 
-        // ─── 3g. CursorPagedList.Create() — manual cursor list construction ───
+        // 3g. CursorPagedList.Create() — manual cursor list construction
         group.MapGet("/products/cursor-factory", () =>
         {
             var items = new List<Product>
@@ -200,7 +194,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("CursorPagedList<T>.Create() and .Empty: manual construction of cursor lists");
 
-        // ─── 3h. ICursorPagedList<T>.Map() — projection over cursor lists ─────
+        // 3h. ICursorPagedList<T>.Map() — projection over cursor lists
         group.MapGet("/products/cursor-map", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -226,7 +220,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("ICursorPagedList<T>.Map(): projection over cursor lists preserving cursors and navigation metadata");
 
-        // ─── 3i. ToCursorPagedResponse with RawCursorValue ────────────────────
+        // 3i. ToCursorPagedResponse with RawCursorValue
         group.MapGet("/products/cursor-raw-value", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -266,7 +260,7 @@ public static class Level3RealUseCases
         })
         .WithSummary("ToCursorPagedResponse(RawCursorValue): overload for composite or custom formatted cursors");
 
-        // ─── 3j. PagedList<T>.Empty() — optimal empty return without query ────
+        // 3j. PagedList<T>.Empty() — optimal empty return without query
         group.MapGet("/products/empty-page", async (
             [AsParameters] PaginationParameters pagination,
             string? requiredFilter,

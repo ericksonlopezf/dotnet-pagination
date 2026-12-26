@@ -1,3217 +1,1873 @@
 # Public API Reference — EricksonLopez.Pagination
 
-## `Base64CursorEncoder` (class)
-**Namespace:** `EricksonLopez.Pagination`
+> Complete Microsoft Learn-grade API reference across all 17 `EricksonLopez.Pagination.*` packages (`v3.0.0`, `.NET 10 LTS`, `netstandard2.0` for Roslyn compile-time packages).  
+> Every signature and example is strictly grounded in [`docs/showcase/api-inventory.md`](showcase/api-inventory.md).
 
-### Public Methods
+---
 
-#### `Encode`
+## `EricksonLopez.Pagination.Abstractions.PaginationParameters.Create`
 
-**Signature:**
+### 1. Signature
+```csharp
+public static PaginationParameters Create(int page, int pageSize)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `page` | `int` | 1-indexed page number. | Must be `>= 1` | None (required) |
+| `pageSize` | `int` | Items per page. | Must be between `1` and `100,000` | None (required) |
+
+### 3. Returns
+A validated immutable `PaginationParameters` readonly record struct (`IParsable<PaginationParameters>`).
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentOutOfRangeException` when `page < 1`, `pageSize < 1`, or `pageSize > 100_000`.
+
+### 5. Remarks
+`PaginationParameters` implements `IParsable<PaginationParameters>` for native Minimal API `[AsParameters]` binding (`page=<n>&pageSize=<m>`). Call `GetOffset()` (`long`) or `GetCheckedSkip()` (`int`) to compute zero-based row offsets without silent 32-bit overflow.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.Abstractions;
+
+var pagination = PaginationParameters.Create(page: 2, pageSize: 25);
+int skip = pagination.GetCheckedSkip(); // 25
+```
+
+### 7. Advanced Example
+```csharp
+using System.Globalization;
+using EricksonLopez.Pagination.Abstractions;
+
+PaginationParameters parsed = PaginationParameters.Parse("page=4&pageSize=50", CultureInfo.InvariantCulture);
+long offset = parsed.GetOffset(); // 150L (safe 64-bit multiplication)
+```
+
+### 8. Best Practices
+- Always prefer `GetOffset()` or `GetCheckedSkip()` over manual `(Page - 1) * PageSize` arithmetic to prevent integer overflow.
+
+### 9. Performance Profile
+Zero heap allocation (`readonly record struct`, 8 bytes stack footprint); $O(1)$ validation and offset computation.
+
+### 10. Common Errors
+- Passing `page: 0` throws `ArgumentOutOfRangeException` because pages are strictly 1-indexed.
+
+### 11. When to Use
+Use for offset-paginated grids, admin tables, or Minimal API endpoints accepting `page` and `pageSize`.
+
+### 12. When NOT to Use
+Do not use for infinite feeds or tables >100,000 rows; use `CursorPaginationParameters` and `KeysetBuilder<T>` instead.
+
+---
+
+## `EricksonLopez.Pagination.Abstractions.CursorPaginationParameters.Create`
+
+### 1. Signature
+```csharp
+public static CursorPaginationParameters Create(int? first = null, string? after = null, int? last = null, string? before = null)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `first` | `int?` | Forward page size (`1..100,000`). | Mutually exclusive with `last` and `before` | `null` |
+| `after` | `string?` | Forward opaque cursor token. | Mutually exclusive with `last` and `before` | `null` |
+| `last` | `int?` | Backward page size (`1..100,000`). | Mutually exclusive with `first` and `after` | `null` |
+| `before` | `string?` | Backward opaque cursor token. | Mutually exclusive with `first` and `after` | `null` |
+
+### 3. Returns
+A validated `CursorPaginationParameters` readonly record struct (`IParsable<CursorPaginationParameters>`).
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentOutOfRangeException` when `first` or `last` is `< 1` or `> 100,000`.
+- Throws `ArgumentException` (`BC-017`) when forward parameters (`First`/`After`) are mixed with backward parameters (`Last`/`Before`).
+
+### 5. Remarks
+Conforms strictly to the GraphQL Relay Cursor Connections specification. Use `GetPageSize(int defaultSize = 10)` to resolve effective page size against configured defaults.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.Abstractions;
+
+var forward = CursorPaginationParameters.Create(first: 20, after: null);
+int size = forward.GetPageSize(defaultSize: 10); // 20
+```
+
+### 7. Advanced Example
+```csharp
+using System.Globalization;
+using EricksonLopez.Pagination.Abstractions;
+
+if (CursorPaginationParameters.TryParse("last=15&before=opaqueToken", CultureInfo.InvariantCulture, out var backward))
+{
+    int pageSize = backward.GetPageSize(10); // 15
+}
+```
+
+### 8. Best Practices
+- Advance forward pagination using `cursor with { After = page.EndCursor }` rather than mutating parameters.
+
+### 9. Performance Profile
+Zero heap allocation struct (`readonly record struct`); $O(1)$ mutual-exclusion checks.
+
+### 10. Common Errors
+- Supplying both `First` and `Last` (or `After` and `Before`) throws `ArgumentException`.
+
+### 11. When to Use
+Use for all $O(\log N)$ keyset/cursor endpoints, Relay Connections, Cosmos DB, and Elasticsearch `search_after`.
+
+### 12. When NOT to Use
+Do not use when UI users require arbitrary random page jumps (e.g., "Jump to page 42"); use `PaginationParameters`.
+
+---
+
+## `EricksonLopez.Pagination.Abstractions.FilterParameters.From`
+
+### 1. Signature
+```csharp
+public static FilterParameters From(string? filter)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `filter` | `string?` | Raw filter DSL string (`field=val,field2>=10`, `,` = AND, `\\|` = OR). Max length enforced at parse/evaluation (`AbsoluteMaxLength = 4096`). | Optional; may be `null` | None (required) |
+
+### 3. Returns
+A `FilterParameters` readonly record struct (`IParsable<FilterParameters>`).
+
+### 4. Exceptions & Failure Contracts
+- `From(string?)` does not throw; `Parse(string, IFormatProvider?)` throws `ArgumentNullException` or `FormatException` on invalid DSL syntax or exceeding `AbsoluteMaxComplexity` (`50`).
+
+### 5. Remarks
+Supports `=`, `!=`, `>`, `>=`, `<`, `<=`, `~=`, `^=`, `$=`, `!` negation, `,` (AND), and `|` (OR).
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.Abstractions;
+
+var filter = FilterParameters.From("Category=Cloud,Price>=100");
+bool active = filter.HasValue; // true
+```
+
+### 7. Advanced Example
+```csharp
+using System.Globalization;
+using EricksonLopez.Pagination.Abstractions;
+
+FilterParameters parsed = FilterParameters.Parse("Name~=Pro|Name~=Max,IsActive=true", CultureInfo.InvariantCulture);
+```
+
+### 8. Best Practices
+- Pair with `[Filterable]` attributes or `IFilterProvider<T>` to restrict exposed query fields.
+
+### 9. Performance Profile
+Zero-allocation struct wrapper (`Value` string reference); `TryParse` scans spans with zero regex allocations.
+
+### 10. Common Errors
+- Adding spaces around `|` changes literal string matching; write `a=1|a=2`.
+
+### 11. When to Use
+Use to carry URL filter expressions across Application/Presentation boundaries without ORM coupling.
+
+### 12. When NOT to Use
+Do not pass untrusted raw expressions directly to reflection `ApplyFilter` without `[Filterable]` or `allowedProperties`.
+
+---
+
+## `EricksonLopez.Pagination.Abstractions.SortParameters.ValidateColumnName`
+
+### 1. Signature
+```csharp
+public static void ValidateColumnName(string columnName, IReadOnlySet<string> allowedProperties)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `columnName` | `string` | Dot-separated property path (`<= 200` chars, `[a-zA-Z_][a-zA-Z0-9_]*`). | Dot-separated property path (`<= 200` chars, `[a-zA-Z_][a-zA-Z0-9_]*`) | None (required) |
+| `allowedProperties` | `IReadOnlySet<string>` | Non-null allowlist of permitted property names or root segments. | Non-null allowlist of permitted property names or root segments | None (required) |
+
+### 3. Returns
+`void`. Completes normally if syntax and allowlist checks pass.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `allowedProperties` is `null`.
+- Throws `ArgumentException` (`BC-010`) if `columnName` is empty, `> 200` chars, or fails alphanumeric dot-path syntax (checked *before* `allowedProperties`).
+- Throws `InvalidOperationException` if `columnName` is absent from `allowedProperties`.
+
+### 5. Remarks
+Prevents SQL/LINQ property injection and ReDoS attacks via `GeneratedRegex` and length pre-checks. Also available with `IEnumerable<string>? allowedProperties = null`.
+
+### 6. Basic Example
+```csharp
+using System;
+using System.Collections.Generic;
+using EricksonLopez.Pagination.Abstractions;
+
+IReadOnlySet<string> allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Id", "Price", "Name" };
+SortParameters.ValidateColumnName("Price", allowed);
+```
+
+### 7. Advanced Example
+```csharp
+using System.Collections.Frozen;
+using EricksonLopez.Pagination.Abstractions;
+
+var frozen = new[] { "CreatedAt", "Id", "Tenant.Code" }.ToFrozenSet(System.StringComparer.OrdinalIgnoreCase);
+SortParameters.ValidateColumnName("Tenant.Code", frozen);
+```
+
+### 8. Best Practices
+- Pass `HashSet<string>` or `FrozenSet<string>` to leverage zero-allocation `AlternateLookup<ReadOnlySpan<char>>`.
+
+### 9. Performance Profile
+Zero heap allocation on `HashSet<string>` and `FrozenSet<string>` fast paths; $O(1)$ allowlist lookup.
+
+### 10. Common Errors
+- Putting SQL expressions (e.g., `COALESCE(A, B)`) inside `allowedProperties` throws `ArgumentException` because syntax validation executes first.
+
+### 11. When to Use
+Use whenever user-supplied `SortParameters` drives `ApplySort` or dynamic SQL `ORDER BY` clauses.
+
+### 12. When NOT to Use
+Do not use for validating table names in Dapper; `CursorSqlBuilder.From` performs its own SQL table identifier validation.
+
+---
+
+## `EricksonLopez.Pagination.HmacCursorEncoder.Encode`
+
+### 1. Signature
 ```csharp
 public string? Encode(string? rawCursor)
 ```
 
-**Parameters:**
-- `string? rawCursor`
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `rawCursor` | `string?` | Plain boundary payload to authenticate. If `null` or empty, returns `null`. | Optional; may be `null` | None (required) |
 
-**Return:** `string?`
+### 3. Returns
+`string?` containing a Base64Url-encoded binary v3 (`0x03`) frame authenticated with HMAC-SHA256, optional TTL, optional tenant binding, and optional replay nonce.
 
-**When to use:** Use in standard implementations of Base64CursorEncoder.
+### 4. Exceptions & Failure Contracts
+- Throws `ObjectDisposedException` if the encoder instance has been disposed.
+- Constructors throw `ArgumentException` if `secretKey` is shorter than 32 bytes (256 bits).
 
----
-#### `Decode`
-
-**Signature:**
-```csharp
-public string? Decode(string? opaqueCursor)
-```
-
-**Parameters:**
-- `string? opaqueCursor`
-
-**Return:** `string?`
-
-**When to use:** Use in standard implementations of Base64CursorEncoder.
-
----
-## `CountedCursorPagedList` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `Map`
-
-**Signature:**
-```csharp
-public CountedCursorPagedList<TResult> Map(Func<T, TResult> selector)
-```
-
-**Parameters:**
-- `Func<T, TResult> selector`
-
-**Return:** `CountedCursorPagedList<TResult>`
-
-**When to use:** Use in standard implementations of CountedCursorPagedList.
-
----
-## `CountedPagedList` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `Map`
-
-**Signature:**
-```csharp
-public CountedPagedList<TResult> Map(Func<T, TResult> selector)
-```
-
-**Parameters:**
-- `Func<T, TResult> selector`
-
-**Return:** `CountedPagedList<TResult>`
-
-**When to use:** Use in standard implementations of CountedPagedList.
-
----
-## `CursorPagedList` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `GetEnumerator`
-
-**Signature:**
-```csharp
-public IEnumerator<T> GetEnumerator()
-```
-
-**Parameters:**
-- None
-
-**Return:** `IEnumerator<T>`
-
-**When to use:** Use in standard implementations of CursorPagedList.
-
----
-#### `Create`
-
-**Signature:**
-```csharp
-public CursorPagedList<T> Create(IReadOnlyList<T> items, string? startCursor, string? endCursor, bool hasPreviousPage, bool hasNextPage)
-```
-
-**Parameters:**
-- `IReadOnlyList<T> items`
-- `string? startCursor`
-- `string? endCursor`
-- `bool hasPreviousPage`
-- `bool hasNextPage`
-
-**Return:** `CursorPagedList<T>`
-
-**When to use:** Use in standard implementations of CursorPagedList.
-
----
-#### `Map`
-
-**Signature:**
-```csharp
-public CursorPagedList<TResult> Map(Func<T, TResult> selector)
-```
-
-**Parameters:**
-- `Func<T, TResult> selector`
-
-**Return:** `CursorPagedList<TResult>`
-
-**When to use:** Use in standard implementations of CursorPagedList.
-
----
-## `CursorPaginationParametersExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `DecodeAfter`
-
-**Signature:**
-```csharp
-public TKey? DecodeAfter(this CursorPaginationParameters parameters, ICursorEncoder? cursorEncoder, ICursorDecoderRegistry? decoderRegistry)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorDecoderRegistry? decoderRegistry`
-
-**Return:** `TKey?`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-#### `DecodeBefore`
-
-**Signature:**
-```csharp
-public TKey? DecodeBefore(this CursorPaginationParameters parameters, ICursorEncoder? cursorEncoder, ICursorDecoderRegistry? decoderRegistry)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorDecoderRegistry? decoderRegistry`
-
-**Return:** `TKey?`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-#### `DecodeAfterString`
-
-**Signature:**
-```csharp
-public string? DecodeAfterString(this CursorPaginationParameters parameters, ICursorEncoder? cursorEncoder)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `ICursorEncoder? cursorEncoder`
-
-**Return:** `string?`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-#### `DecodeBeforeString`
-
-**Signature:**
-```csharp
-public string? DecodeBeforeString(this CursorPaginationParameters parameters, ICursorEncoder? cursorEncoder)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `ICursorEncoder? cursorEncoder`
-
-**Return:** `string?`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-#### `DecodeAfterReference`
-
-**Signature:**
-```csharp
-public TKey? DecodeAfterReference(this CursorPaginationParameters parameters, ICursorEncoder? cursorEncoder, ICursorDecoderRegistry? decoderRegistry)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorDecoderRegistry? decoderRegistry`
-
-**Return:** `TKey?`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-#### `DecodeBeforeReference`
-
-**Signature:**
-```csharp
-public TKey? DecodeBeforeReference(this CursorPaginationParameters parameters, ICursorEncoder? cursorEncoder, ICursorDecoderRegistry? decoderRegistry)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorDecoderRegistry? decoderRegistry`
-
-**Return:** `TKey?`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-#### `TryDecodeAfter`
-
-**Signature:**
-```csharp
-public bool TryDecodeAfter(this CursorPaginationParameters parameters, TKey? value, ICursorEncoder? cursorEncoder, ICursorDecoderRegistry? decoderRegistry)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `TKey? value`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorDecoderRegistry? decoderRegistry`
-
-**Return:** `bool`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-#### `TryDecodeBefore`
-
-**Signature:**
-```csharp
-public bool TryDecodeBefore(this CursorPaginationParameters parameters, TKey? value, ICursorEncoder? cursorEncoder, ICursorDecoderRegistry? decoderRegistry)
-```
-
-**Parameters:**
-- `this CursorPaginationParameters parameters`
-- `TKey? value`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorDecoderRegistry? decoderRegistry`
-
-**Return:** `bool`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersExtensions.
-
----
-## `DefaultPagedListFactory` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `CreatePagedList`
-
-**Signature:**
-```csharp
-public IPagedList<T> CreatePagedList(IReadOnlyList<T> items, long? totalCount, int page, int pageSize, bool? hasNextPage)
-```
-
-**Parameters:**
-- `IReadOnlyList<T> items`
-- `long? totalCount`
-- `int page`
-- `int pageSize`
-- `bool? hasNextPage`
-
-**Return:** `IPagedList<T>`
-
-**When to use:** Use in standard implementations of DefaultPagedListFactory.
-
----
-#### `CreateCursorPagedList`
-
-**Signature:**
-```csharp
-public ICursorPagedList<T> CreateCursorPagedList(IReadOnlyList<T> items, long? totalCount, string? startCursor, string? endCursor, bool hasPreviousPage, bool hasNextPage)
-```
-
-**Parameters:**
-- `IReadOnlyList<T> items`
-- `long? totalCount`
-- `string? startCursor`
-- `string? endCursor`
-- `bool hasPreviousPage`
-- `bool hasNextPage`
-
-**Return:** `ICursorPagedList<T>`
-
-**When to use:** Use in standard implementations of DefaultPagedListFactory.
-
----
-## `HmacCursorEncoder` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `Encode`
-
-**Signature:**
-```csharp
-public string? Encode(string? rawCursor)
-```
-
-**Parameters:**
-- `string? rawCursor`
-
-**Return:** `string?`
-
-**When to use:** Use in standard implementations of HmacCursorEncoder.
-
----
-#### `Decode`
-
-**Signature:**
-```csharp
-public string? Decode(string? opaqueCursor)
-```
-
-**Parameters:**
-- `string? opaqueCursor`
-
-**Return:** `string?`
-
-**When to use:** Use in standard implementations of HmacCursorEncoder.
-
----
-#### `Dispose`
-
-**Signature:**
-```csharp
-public void Dispose()
-```
-
-**Parameters:**
-- None
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of HmacCursorEncoder.
-
----
-## `ICursorEncoder` (interface)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `InMemoryCursorDecoderRegistry` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `Register`
-
-**Signature:**
-```csharp
-public void Register(Func<string, TKey> decoder)
-```
-
-**Parameters:**
-- `Func<string, TKey> decoder`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of InMemoryCursorDecoderRegistry.
-
----
-#### `TryGetDecoder`
-
-**Signature:**
-```csharp
-public bool TryGetDecoder(Func<string, TKey>? decoder)
-```
-
-**Parameters:**
-- `Func<string, TKey>? decoder`
-
-**Return:** `bool`
-
-**When to use:** Use in standard implementations of InMemoryCursorDecoderRegistry.
-
----
-#### `Clear`
-
-**Signature:**
-```csharp
-public void Clear()
-```
-
-**Parameters:**
-- None
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of InMemoryCursorDecoderRegistry.
-
----
-#### `Unregister`
-
-**Signature:**
-```csharp
-public bool Unregister()
-```
-
-**Parameters:**
-- None
-
-**Return:** `bool`
-
-**When to use:** Use in standard implementations of InMemoryCursorDecoderRegistry.
-
----
-## `PagedList` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `GetEnumerator`
-
-**Signature:**
-```csharp
-public IEnumerator<T> GetEnumerator()
-```
-
-**Parameters:**
-- None
-
-**Return:** `IEnumerator<T>`
-
-**When to use:** Use in standard implementations of PagedList.
-
----
-#### `WithCount`
-
-**Signature:**
-```csharp
-public CountedPagedList<T> WithCount(IReadOnlyList<T> items, PaginationParameters parameters, long totalCount)
-```
-
-**Parameters:**
-- `IReadOnlyList<T> items`
-- `PaginationParameters parameters`
-- `long totalCount`
-
-**Return:** `CountedPagedList<T>`
-
-**When to use:** Use in standard implementations of PagedList.
-
----
-#### `WithoutCount`
-
-**Signature:**
-```csharp
-public PagedList<T> WithoutCount(IReadOnlyList<T> items, PaginationParameters parameters, bool hasNextPage, bool? hasPreviousPage)
-```
-
-**Parameters:**
-- `IReadOnlyList<T> items`
-- `PaginationParameters parameters`
-- `bool hasNextPage`
-- `bool? hasPreviousPage`
-
-**Return:** `PagedList<T>`
-
-**When to use:** Use in standard implementations of PagedList.
-
----
-#### `Empty`
-
-**Signature:**
-```csharp
-public CountedPagedList<T> Empty(PaginationParameters parameters)
-```
-
-**Parameters:**
-- `PaginationParameters parameters`
-
-**Return:** `CountedPagedList<T>`
-
-**When to use:** Use in standard implementations of PagedList.
-
----
-#### `Map`
-
-**Signature:**
-```csharp
-public PagedList<TResult> Map(Func<T, TResult> selector)
-```
-
-**Parameters:**
-- `Func<T, TResult> selector`
-
-**Return:** `PagedList<TResult>`
-
-**When to use:** Use in standard implementations of PagedList.
-
----
-## `PagedListExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `LazyMap`
-
-**Signature:**
-```csharp
-public IPagedList<TResult> LazyMap<TSource, TResult>(this IPagedList<TSource> source, Func<TSource, TResult> selector)
-```
-
-**Parameters:**
-- `this IPagedList<TSource> source` — The source paginated list to project.
-- `Func<TSource, TResult> selector` — The transform function applied to each element.
-
-**Return:** `IPagedList<TResult>` — A lazily-projected view. The selector is **not** invoked at call time; it executes element-by-element during enumeration (e.g., during JSON serialization).
-
-**When to use:** Prefer `LazyMap` over `Map` when:
-1. **Hot paths with large pages**: Avoids allocating an intermediate `TResult[]` array when the result will be immediately serialized (e.g., returned directly from a Minimal API endpoint). The projection runs inline during the `System.Text.Json` serialization pass.
-2. **Streaming / lazy consumers**: When downstream code iterates the result once and discards it. If the result is re-enumerated multiple times, the selector runs on every pass — prefer `Map` in that case.
-
-**Performance note:** `LazyMap` internally wraps the source in a `MappedPagedList<TSource, TResult>` view — a zero-upfront-allocation wrapper. `Map` eagerly materializes a `TResult[]` array. For pages of `N` items, `LazyMap` saves `N * sizeof(TResult)` of heap allocation (plus GC pressure) at the cost of slightly more call overhead per element.
-
-**Throws:** `ArgumentNullException` if `source` or `selector` is `null`.
-
-**See also:** [`Map`](#map-1) (immediate materialization); [`docs/functional-map.md`](functional-map.md); [`docs/performance-guide.md`](performance-guide.md#immediate-map-vs-deferred-lazymap).
-
-
----
-#### `Map`
-
-**Signature:**
-```csharp
-public IPagedList<TResult> Map(this IPagedList<TSource> source, Func<TSource, TResult> selector)
-```
-
-**Parameters:**
-- `this IPagedList<TSource> source`
-- `Func<TSource, TResult> selector`
-
-**Return:** `IPagedList<TResult>`
-
-**When to use:** Use in standard implementations of PagedListExtensions.
-
----
-#### `Map`
-
-**Signature:**
-```csharp
-public ICountedPagedList<TResult> Map(this ICountedPagedList<TSource> source, Func<TSource, TResult> selector)
-```
-
-**Parameters:**
-- `this ICountedPagedList<TSource> source`
-- `Func<TSource, TResult> selector`
-
-**Return:** `ICountedPagedList<TResult>`
-
-**When to use:** Use in standard implementations of PagedListExtensions.
-
----
-## `PaginationCoreOptions` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `Validate`
-
-**Signature:**
-```csharp
-public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-```
-
-**Parameters:**
-- `ValidationContext validationContext`
-
-**Return:** `IEnumerable<ValidationResult>`
-
-**When to use:** Use in standard implementations of PaginationCoreOptions.
-
----
-## `PaginationCoreOptionsValidator` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `PaginationCursorOptions` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `PaginationDiagnostics` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-### Public Methods
-
-#### `CreateLogger`
-
-**Signature:**
-```csharp
-public ILogger<T>? CreateLogger()
-```
-
-**Parameters:**
-- None
-
-**Return:** `ILogger<T>?`
-
-**When to use:** Use in standard implementations of PaginationDiagnostics.
-
----
-## `CursorPaginationParameters` (record)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-#### `GetPageSize`
-
-**Signature:**
-```csharp
-public int GetPageSize(int defaultSize)
-```
-
-**Parameters:**
-- `int defaultSize`
-
-**Return:** `int`
-
-**When to use:** Use in standard implementations of CursorPaginationParameters.
-
----
-## `ExpiredPaginationCursorException` (class)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `FilterableAttribute` (class)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `FilterParameters` (record)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-#### `From`
-
-**Signature:**
-```csharp
-public FilterParameters From(string? filter)
-```
-
-**Parameters:**
-- `string? filter`
-
-**Return:** `FilterParameters`
-
-**When to use:** Use in standard implementations of FilterParameters.
-
----
-#### `ToString`
-
-**Signature:**
-```csharp
-public string ToString()
-```
-
-**Parameters:**
-- None
-
-**Return:** `string`
-
-**When to use:** Use in standard implementations of FilterParameters.
-
----
-## `ICountedCursorPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `ICountedCursorPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `ICountedPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `ICountedPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `ICursorDecoderRegistry` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `ICursorPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `ICursorPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `ICursorPagedListExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-#### `Map`
-
-**Signature:**
-```csharp
-public ICursorPagedList<TResult> Map(this ICursorPagedList<TSource> source, Func<TSource, TResult> selector)
-```
-
-**Parameters:**
-- `this ICursorPagedList<TSource> source`
-- `Func<TSource, TResult> selector`
-
-**Return:** `ICursorPagedList<TResult>`
-
-**When to use:** Use in standard implementations of ICursorPagedListExtensions.
-
----
-## `ICursorPagedListFactory` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `InvalidPaginationCursorException` (class)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `IPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `IPagedList` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `IPagedListFactory` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `IPaginationOptions` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `PaginationParameters` (record)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-#### `Create`
-
-**Signature:**
-```csharp
-public PaginationParameters Create(int page, int pageSize)
-```
-
-**Parameters:**
-- `int page`
-- `int pageSize`
-
-**Return:** `PaginationParameters`
-
-**When to use:** Use in standard implementations of PaginationParameters.
-
----
-## `RawCursorValue` (struct)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `SortParameters` (record)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-### Public Methods
-
-#### `From`
-
-**Signature:**
-```csharp
-public SortParameters From(string? sort)
-```
-
-**Parameters:**
-- `string? sort`
-
-**Return:** `SortParameters`
-
-**When to use:** Use in standard implementations of SortParameters.
-
----
-#### `ToString`
-
-**Signature:**
-```csharp
-public string ToString()
-```
-
-**Parameters:**
-- None
-
-**Return:** `string`
-
-**When to use:** Use in standard implementations of SortParameters.
-
----
-#### `ValidateColumnName`
-
-**Signature:**
-```csharp
-public void ValidateColumnName(string columnName, System.Collections.Generic.IEnumerable<string>? allowedProperties)
-```
-
-**Parameters:**
-- `string columnName`
-- `System.Collections.Generic.IEnumerable<string>? allowedProperties`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of SortParameters.
-
----
-#### `ValidateColumnName`
-
-**Signature:**
-```csharp
-public void ValidateColumnName(string columnName, System.Collections.Generic.IReadOnlySet<string> allowedProperties)
-```
-
-**Parameters:**
-- `string columnName`
-- `System.Collections.Generic.IReadOnlySet<string> allowedProperties`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of SortParameters.
-
----
-## `CursorSecurityAnalyzer` (class)
-**Namespace:** `EricksonLopez.Pagination.Analyzers`
-
-### Public Methods
-
-#### `Initialize`
-
-**Signature:**
-```csharp
-public void Initialize(AnalysisContext context)
-```
-
-**Parameters:**
-- `AnalysisContext context`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of CursorSecurityAnalyzer.
-
----
-## `KeysetColumnCountAnalyzer` (class)
-**Namespace:** `EricksonLopez.Pagination.Analyzers`
-
-### Public Methods
-
-#### `Initialize`
-
-**Signature:**
-```csharp
-public void Initialize(AnalysisContext context)
-```
-
-**Parameters:**
-- `AnalysisContext context`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of KeysetColumnCountAnalyzer.
-
----
-## `MissingOrderByAnalyzer` (class)
-**Namespace:** `EricksonLopez.Pagination.Analyzers`
-
-### Public Methods
-
-#### `Initialize`
-
-**Signature:**
-```csharp
-public void Initialize(AnalysisContext context)
-```
-
-**Parameters:**
-- `AnalysisContext context`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of MissingOrderByAnalyzer.
-
----
-## `OrderByBeforeCursorAnalyzer` (class)
-**Namespace:** `EricksonLopez.Pagination.Analyzers`
-
-### Public Methods
-
-#### `Initialize`
-
-**Signature:**
-```csharp
-public void Initialize(AnalysisContext context)
-```
-
-**Parameters:**
-- `AnalysisContext context`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of OrderByBeforeCursorAnalyzer.
-
----
-## `SourceGeneratorRecommendationAnalyzer` (class)
-**Namespace:** `EricksonLopez.Pagination.Analyzers`
-
-### Public Methods
-
-#### `Initialize`
-
-**Signature:**
-```csharp
-public void Initialize(AnalysisContext context)
-```
-
-**Parameters:**
-- `AnalysisContext context`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of SourceGeneratorRecommendationAnalyzer.
-
----
-## `CursorPagedResponse` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `CursorPaginationParametersModelBinder` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `BindModelAsync`
-
-**Signature:**
-```csharp
-public Task BindModelAsync(ModelBindingContext bindingContext)
-```
-
-**Parameters:**
-- `ModelBindingContext bindingContext`
-
-**Return:** `Task`
-
-**When to use:** Use in standard implementations of CursorPaginationParametersModelBinder.
-
----
-## `Edge` (record)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `FilterParametersModelBinder` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `BindModelAsync`
-
-**Signature:**
-```csharp
-public Task BindModelAsync(ModelBindingContext bindingContext)
-```
-
-**Parameters:**
-- `ModelBindingContext bindingContext`
-
-**Return:** `Task`
-
-**When to use:** Use in standard implementations of FilterParametersModelBinder.
-
----
-## `PagedResponse` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `PaginationAspNetCoreOptions` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `PaginationEndpointExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `AddPaginationValidation`
-
-**Signature:**
-```csharp
-public RouteHandlerBuilder AddPaginationValidation(this RouteHandlerBuilder builder)
-```
-
-**Parameters:**
-- `this RouteHandlerBuilder builder`
-
-**Return:** `RouteHandlerBuilder`
-
-**When to use:** Use in standard implementations of PaginationEndpointExtensions.
-
----
-#### `AddPaginationValidation`
-
-**Signature:**
-```csharp
-public RouteGroupBuilder AddPaginationValidation(this RouteGroupBuilder builder)
-```
-
-**Parameters:**
-- `this RouteGroupBuilder builder`
-
-**Return:** `RouteGroupBuilder`
-
-**When to use:** Use in standard implementations of PaginationEndpointExtensions.
-
----
-## `PaginationEndpointFilter` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `InvokeAsync`
-
-**Signature:**
-```csharp
-public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-```
-
-**Parameters:**
-- `EndpointFilterInvocationContext context`
-- `EndpointFilterDelegate next`
-
-**Return:** `ValueTask<object?>`
-
-**When to use:** Use in standard implementations of PaginationEndpointFilter.
-
----
-## `PaginationETagOptions` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `PaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `ToPagedResponse`
-
-**Signature:**
-```csharp
-public PagedResponse<T> ToPagedResponse(this IPagedList<T> pagedList, Microsoft.AspNetCore.Http.HttpRequest request)
-```
-
-**Parameters:**
-- `this IPagedList<T> pagedList`
-- `Microsoft.AspNetCore.Http.HttpRequest request`
-
-**Return:** `PagedResponse<T>`
-
-**When to use:** Use in standard implementations of PaginationExtensions.
-
----
-#### `ToPagedResponse`
-
-**Signature:**
-```csharp
-public PagedResponse<T> ToPagedResponse(this IPagedList<T> pagedList, string? requestUri)
-```
-
-**Parameters:**
-- `this IPagedList<T> pagedList`
-- `string? requestUri`
-
-**Return:** `PagedResponse<T>`
-
-**When to use:** Use in standard implementations of PaginationExtensions.
-
----
-#### `ToCursorPagedResponse`
-
-**Signature:**
-```csharp
-public CursorPagedResponse<T> ToCursorPagedResponse(this ICursorPagedList<T> pagedList, Func<T, RawCursorValue> rawCursorSelector, ICursorEncoder? cursorEncoder)
-```
-
-**Parameters:**
-- `this ICursorPagedList<T> pagedList`
-- `Func<T, RawCursorValue> rawCursorSelector`
-- `ICursorEncoder? cursorEncoder`
-
-**Return:** `CursorPagedResponse<T>`
-
-**When to use:** Use in standard implementations of PaginationExtensions.
-
----
-#### `ToCursorPagedResponse`
-
-**Signature:**
-```csharp
-public CursorPagedResponse<T> ToCursorPagedResponse(this ICursorPagedList<T> pagedList, Func<T, TKey> keySelector, ICursorEncoder? cursorEncoder)
-```
-
-**Parameters:**
-- `this ICursorPagedList<T> pagedList`
-- `Func<T, TKey> keySelector`
-- `ICursorEncoder? cursorEncoder`
-
-**Return:** `CursorPagedResponse<T>`
-
-**When to use:** Use in standard implementations of PaginationExtensions.
-
----
-## `PaginationJsonSerializerContext` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `PaginationParametersModelBinder` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `BindModelAsync`
-
-**Signature:**
-```csharp
-public Task BindModelAsync(ModelBindingContext bindingContext)
-```
-
-**Parameters:**
-- `ModelBindingContext bindingContext`
-
-**Return:** `Task`
-
-**When to use:** Use in standard implementations of PaginationParametersModelBinder.
-
----
-## `PaginationParametersModelBinderProvider` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `GetBinder`
-
-**Signature:**
-```csharp
-public IModelBinder? GetBinder(ModelBinderProviderContext context)
-```
-
-**Parameters:**
-- `ModelBinderProviderContext context`
-
-**Return:** `IModelBinder?`
-
-**When to use:** Use in standard implementations of PaginationParametersModelBinderProvider.
-
----
-## `PaginationResultExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `ToPagedResult`
-
-**Signature:**
-```csharp
-public IResult ToPagedResult(this IPagedList<T> pagedList, HttpRequest request, TimeSpan? maxAge)
-```
-
-**Parameters:**
-- `this IPagedList<T> pagedList`
-- `HttpRequest request`
-- `TimeSpan? maxAge`
-
-**Return:** `IResult`
-
-**When to use:** Use in standard implementations of PaginationResultExtensions.
-
----
-#### `ToCursorPagedResult`
-
-**Signature:**
-```csharp
-public IResult ToCursorPagedResult(this ICursorPagedList<T> pagedList, Func<T, TKey> keySelector, ICursorEncoder? cursorEncoder, TimeSpan? maxAge)
-```
-
-**Parameters:**
-- `this ICursorPagedList<T> pagedList`
-- `Func<T, TKey> keySelector`
-- `ICursorEncoder? cursorEncoder`
-- `TimeSpan? maxAge`
-
-**Return:** `IResult`
-
-**When to use:** Use in standard implementations of PaginationResultExtensions.
-
----
-#### `ApplyETagHeaders`
-
-**Signature:**
-```csharp
-public bool ApplyETagHeaders(this PagedResponse<T> response, HttpContext httpContext, TimeSpan? maxAge, PaginationETagOptions? etagOptions)
-```
-
-**Parameters:**
-- `this PagedResponse<T> response`
-- `HttpContext httpContext`
-- `TimeSpan? maxAge`
-- `PaginationETagOptions? etagOptions`
-
-**Return:** `bool`
-
-**When to use:** Use in standard implementations of PaginationResultExtensions.
-
----
-#### `ApplyETagHeaders`
-
-**Signature:**
-```csharp
-public bool ApplyETagHeaders(this CursorPagedResponse<T> response, HttpContext httpContext, TimeSpan? maxAge, PaginationETagOptions? etagOptions)
-```
-
-**Parameters:**
-- `this CursorPagedResponse<T> response`
-- `HttpContext httpContext`
-- `TimeSpan? maxAge`
-- `PaginationETagOptions? etagOptions`
-
-**Return:** `bool`
-
-**When to use:** Use in standard implementations of PaginationResultExtensions.
-
----
-## `PaginationServiceCollectionExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `AddPagination`
-
-**Signature:**
-```csharp
-public IServiceCollection AddPagination(this IServiceCollection services, Action<PaginationCoreOptions>? configure, Action<PaginationAspNetCoreOptions>? configureAspNetCore)
-```
-
-**Parameters:**
-- `this IServiceCollection services`
-- `Action<PaginationCoreOptions>? configure`
-- `Action<PaginationAspNetCoreOptions>? configureAspNetCore`
-
-**Return:** `IServiceCollection`
-
-**When to use:** Use in standard implementations of PaginationServiceCollectionExtensions.
-
----
-#### `AddPaginationCursorEncoder`
-
-**Signature:**
-```csharp
-public IServiceCollection AddPaginationCursorEncoder(this IServiceCollection services)
-```
-
-**Parameters:**
-- `this IServiceCollection services`
-
-**Return:** `IServiceCollection`
-
-**When to use:** Use in standard implementations of PaginationServiceCollectionExtensions.
-
----
-## `RelayPageInfo` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `SortParametersModelBinder` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-### Public Methods
-
-#### `BindModelAsync`
-
-**Signature:**
-```csharp
-public Task BindModelAsync(ModelBindingContext bindingContext)
-```
-
-**Parameters:**
-- `ModelBindingContext bindingContext`
-
-**Return:** `Task`
-
-**When to use:** Use in standard implementations of SortParametersModelBinder.
-
----
-## `PaginationUIOptions` (class)
-**Namespace:** `EricksonLopez.Pagination.Blazor`
-
-### Public Methods
-
-No public methods documented for this type.
-
-## `CosmosPaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.Cosmos`
-
-### Public Methods
-
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(this Container container, QueryDefinition queryDefinition, CursorPaginationParameters parameters, int? maxPageSize, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this Container container`
-- `QueryDefinition queryDefinition`
-- `CursorPaginationParameters parameters`
-- `int? maxPageSize`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of CosmosPaginationExtensions.
-
----
-## `CursorSqlBuilder` (class)
-**Namespace:** `EricksonLopez.Pagination.Dapper`
-
-### Public Methods
-
-#### `Select`
-
-**Signature:**
-```csharp
-public CursorSqlBuilder Select(string columns)
-```
-
-**Parameters:**
-- `string columns`
-
-**Return:** `CursorSqlBuilder`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-#### `UseDialect`
-
-**Signature:**
-```csharp
-public CursorSqlBuilder UseDialect(DatabaseDialect dialect)
-```
-
-**Parameters:**
-- `DatabaseDialect dialect`
-
-**Return:** `CursorSqlBuilder`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-#### `From`
-
-**Signature:**
-```csharp
-public CursorSqlBuilder From(string table)
-```
-
-**Parameters:**
-- `string table`
-
-**Return:** `CursorSqlBuilder`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-#### `Where`
-
-**Signature:**
-```csharp
-public CursorSqlBuilder Where(string condition)
-```
-
-**Parameters:**
-- `string condition`
-
-**Return:** `CursorSqlBuilder`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-#### `OrderBy`
-
-**Signature:**
-```csharp
-public CursorSqlBuilder OrderBy(string column, SortDirection direction)
-```
-
-**Parameters:**
-- `string column`
-- `SortDirection direction`
-
-**Return:** `CursorSqlBuilder`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-#### `ThenBy`
-
-**Signature:**
-```csharp
-public CursorSqlBuilder ThenBy(string column, SortDirection direction)
-```
-
-**Parameters:**
-- `string column`
-- `SortDirection direction`
-
-**Return:** `CursorSqlBuilder`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-#### `WithParameters`
-
-**Signature:**
-```csharp
-public CursorSqlBuilder WithParameters(string cursorParam, string limitParam)
-```
-
-**Parameters:**
-- `string cursorParam`
-- `string limitParam`
-
-**Return:** `CursorSqlBuilder`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-#### `Build`
-
-**Signature:**
-```csharp
-public string Build(CursorPaginationParameters parameters)
-```
-
-**Parameters:**
-- `CursorPaginationParameters parameters`
-
-**Return:** `string`
-
-**When to use:** Use in standard implementations of CursorSqlBuilder.
-
----
-## `DbConnectionCursorExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.Dapper`
-
-### Public Methods
-
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(this IDbConnection connection, string sql, CursorPaginationParameters parameters, Func<T, TKey> keySelector, Func<string, TKey>? cursorDecoder, object? param, IDbTransaction? transaction, int? commandTimeout, CommandType? commandType, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorPagedListFactory? factory, ICursorDecoderRegistry? decoderRegistry, bool autoReverse, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IDbConnection connection`
-- `string sql`
-- `CursorPaginationParameters parameters`
-- `Func<T, TKey> keySelector`
-- `Func<string, TKey>? cursorDecoder`
-- `object? param`
-- `IDbTransaction? transaction`
-- `int? commandTimeout`
-- `CommandType? commandType`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorPagedListFactory? factory`
-- `ICursorDecoderRegistry? decoderRegistry`
-- `bool autoReverse`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of DbConnectionCursorExtensions.
-
----
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(this IDbConnection connection, string sql, CursorPaginationParameters parameters, Func<T, (TKey1, TKey2)> keySelector, Func<string, (TKey1, TKey2)>? cursorDecoder, object? param, IDbTransaction? transaction, int? commandTimeout, CommandType? commandType, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorPagedListFactory? factory, bool autoReverse, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IDbConnection connection`
-- `string sql`
-- `CursorPaginationParameters parameters`
-- `Func<T, (TKey1, TKey2)> keySelector`
-- `Func<string, (TKey1, TKey2)>? cursorDecoder`
-- `object? param`
-- `IDbTransaction? transaction`
-- `int? commandTimeout`
-- `CommandType? commandType`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorPagedListFactory? factory`
-- `bool autoReverse`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of DbConnectionCursorExtensions.
-
----
-#### `ToCursorPagedAsyncEnumerable`
-
-**Signature:**
-```csharp
-public IAsyncEnumerable<T> ToCursorPagedAsyncEnumerable(this IDbConnection connection, string sql, CursorPaginationParameters parameters, Func<T, TKey> keySelector, Func<string, TKey>? cursorDecoder, object? param, IDbTransaction? transaction, int? commandTimeout, CommandType? commandType, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorDecoderRegistry? decoderRegistry, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IDbConnection connection`
-- `string sql`
-- `CursorPaginationParameters parameters`
-- `Func<T, TKey> keySelector`
-- `Func<string, TKey>? cursorDecoder`
-- `object? param`
-- `IDbTransaction? transaction`
-- `int? commandTimeout`
-- `CommandType? commandType`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorDecoderRegistry? decoderRegistry`
-- `CancellationToken cancellationToken`
-
-**Return:** `IAsyncEnumerable<T>`
-
-**When to use:** Use in standard implementations of DbConnectionCursorExtensions.
-
----
-## `DbConnectionPaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.Dapper`
-
-### Public Methods
-
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<T>> ToPagedListAsync(this IDbConnection connection, string sql, PaginationParameters parameters, object? param, bool countTotal, IDbTransaction? transaction, int? commandTimeout, CommandType? commandType, int? maxPageSize, IPagedListFactory? factory, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IDbConnection connection`
-- `string sql`
-- `PaginationParameters parameters`
-- `object? param`
-- `bool countTotal`
-- `IDbTransaction? transaction`
-- `int? commandTimeout`
-- `CommandType? commandType`
-- `int? maxPageSize`
-- `IPagedListFactory? factory`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<IPagedList<T>>`
-
-**When to use:** Use in standard implementations of DbConnectionPaginationExtensions.
-
----
-#### `ToPagedAsyncEnumerable`
-
-**Signature:**
-```csharp
-public IAsyncEnumerable<T> ToPagedAsyncEnumerable(this IDbConnection connection, string sql, PaginationParameters parameters, object? param, IDbTransaction? transaction, int? commandTimeout, CommandType? commandType, int? maxPageSize, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IDbConnection connection`
-- `string sql`
-- `PaginationParameters parameters`
-- `object? param`
-- `IDbTransaction? transaction`
-- `int? commandTimeout`
-- `CommandType? commandType`
-- `int? maxPageSize`
-- `CancellationToken cancellationToken`
-
-**Return:** `IAsyncEnumerable<T>`
-
-**When to use:** Use in standard implementations of DbConnectionPaginationExtensions.
-
----
-## `GridReaderPaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.Dapper`
-
-### Public Methods
-
-#### `ReadPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<T>> ReadPagedListAsync(this SqlMapper.GridReader multi, PaginationParameters parameters, bool countTotal, int? maxPageSize, IPagedListFactory? factory)
-```
-
-**Parameters:**
-- `this SqlMapper.GridReader multi`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `IPagedListFactory? factory`
-
-**Return:** `Task<IPagedList<T>>`
-
-**When to use:** Use in standard implementations of GridReaderPaginationExtensions.
-
----
-## `CompositeQueryableExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
-
-### Public Methods
-
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(this IQueryable<T> source, Expression<Func<T, TKey1>> key1Selector, Expression<Func<T, TKey2>> key2Selector, CursorPaginationParameters parameters, SortDirection direction, int defaultPageSize, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TKey1>> key1Selector`
-- `Expression<Func<T, TKey2>> key2Selector`
-- `CursorPaginationParameters parameters`
-- `SortDirection direction`
-- `int defaultPageSize`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of CompositeQueryableExtensions.
-
----
-## `KeysetBuilder` (class)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
-
-### Public Methods
-
-#### `Ascending`
-
-**Signature:**
-```csharp
-public KeysetBuilder<T> Ascending(Expression<Func<T, TProp>> selector)
-```
-
-**Parameters:**
-- `Expression<Func<T, TProp>> selector`
-
-**Return:** `KeysetBuilder<T>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `Ascending`
-
-**Signature:**
-```csharp
-public KeysetBuilder<T> Ascending(string propertyName, IEnumerable<string>? allowedProperties)
-```
-
-**Parameters:**
-- `string propertyName`
-- `IEnumerable<string>? allowedProperties`
-
-**Return:** `KeysetBuilder<T>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `Descending`
-
-**Signature:**
-```csharp
-public KeysetBuilder<T> Descending(Expression<Func<T, TProp>> selector)
-```
-
-**Parameters:**
-- `Expression<Func<T, TProp>> selector`
-
-**Return:** `KeysetBuilder<T>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `Descending`
-
-**Signature:**
-```csharp
-public KeysetBuilder<T> Descending(string propertyName, IEnumerable<string>? allowedProperties)
-```
-
-**Parameters:**
-- `string propertyName`
-- `IEnumerable<string>? allowedProperties`
-
-**Return:** `KeysetBuilder<T>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `SortBy`
-
-**Signature:**
-```csharp
-public KeysetBuilder<T> SortBy(SortParameters parameters, IEnumerable<string>? allowedProperties)
-```
-
-**Parameters:**
-- `SortParameters parameters`
-- `IEnumerable<string>? allowedProperties`
-
-**Return:** `KeysetBuilder<T>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(ICursorPagedListFactory? factory, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `ICursorPagedListFactory? factory`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<TResult>> ToCursorPagedListAsync(Expression<Func<T, TResult>> selector, ICursorPagedListFactory? factory, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `Expression<Func<T, TResult>> selector`
-- `ICursorPagedListFactory? factory`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<TResult>>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `ToPagedAsyncEnumerable`
-
-**Signature:**
-```csharp
-public IAsyncEnumerable<T> ToPagedAsyncEnumerable()
-```
-
-**Parameters:**
-- None
-
-**Return:** `IAsyncEnumerable<T>`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-#### `GetKeysetSchemaFingerprint`
-
-**Signature:**
-```csharp
-public string GetKeysetSchemaFingerprint()
-```
-
-**Parameters:**
-- None
-
-**Return:** `string`
-
-**When to use:** Use in standard implementations of KeysetBuilder.
-
----
-## `PostgreSqlPaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
-
-### Public Methods
-
-#### `GetApproximateCountAsync`
-
-**Signature:**
-```csharp
-public Task<long> GetApproximateCountAsync(this DbContext dbContext, string tableName, string schemaName, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this DbContext dbContext`
-- `string tableName`
-- `string schemaName`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<long>`
-
-**When to use:** Use in standard implementations of PostgreSqlPaginationExtensions.
-
----
-#### `BuildRowValuePredicate`
-
-**Signature:**
-```csharp
-public (string Sql, System.Collections.Generic.Dictionary<string, object> Parameters) BuildRowValuePredicate(System.Collections.Generic.IReadOnlyList<string> columns, System.Collections.Generic.IReadOnlyList<object> values, bool lessThan)
-```
-
-**Parameters:**
-- `System.Collections.Generic.IReadOnlyList<string> columns`
-- `System.Collections.Generic.IReadOnlyList<object> values`
-- `bool lessThan`
-
-**Return:** `(string Sql, System.Collections.Generic.Dictionary<string, object> Parameters)`
-
-**When to use:** Use in standard implementations of PostgreSqlPaginationExtensions.
-
----
-## `QueryableCursorProjectionExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
-
-### Public Methods
-
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<TResult>> ToCursorPagedListAsync(this IQueryable<T> source, Expression<Func<T, TResult>> selector, Expression<Func<T, TKey>> keySelector, Func<TResult, TKey> resultKeySelector, CursorPaginationParameters parameters, SortDirection direction, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, CancellationToken cancellationToken, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TResult>> selector`
-- `Expression<Func<T, TKey>> keySelector`
-- `Func<TResult, TKey> resultKeySelector`
-- `CursorPaginationParameters parameters`
-- `SortDirection direction`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `CancellationToken cancellationToken`
-- `IPaginationOptions? options`
-
-**Return:** `Task<ICursorPagedList<TResult>>`
-
-**When to use:** Use in standard implementations of QueryableCursorProjectionExtensions.
-
----
-## `QueryableExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
-
-### Public Methods
-
-#### `Keyset`
-
-**Signature:**
-```csharp
-public KeysetBuilder<T> Keyset(this IQueryable<T> source, CursorPaginationParameters parameters, int defaultPageSize, ICursorEncoder? cursorEncoder, bool acceptLegacyCursors)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `CursorPaginationParameters parameters`
-- `int defaultPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `bool acceptLegacyCursors`
-
-**Return:** `KeysetBuilder<T>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<T>> ToPagedListAsync(this IQueryable<T> source, PaginationParameters parameters, bool countTotal, int? maxPageSize, bool useApproximateCount, IPaginationOptions? options, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `bool useApproximateCount`
-- `IPaginationOptions? options`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<IPagedList<T>>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<TResult>> ToPagedListAsync(this IQueryable<T> source, Expression<Func<T, TResult>> selector, PaginationParameters parameters, bool countTotal, int? maxPageSize, bool useApproximateCount, CancellationToken cancellationToken, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TResult>> selector`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `bool useApproximateCount`
-- `CancellationToken cancellationToken`
-- `IPaginationOptions? options`
-
-**Return:** `Task<IPagedList<TResult>>`
+### 5. Remarks
+Implements `ICursorEncoder` and `IDisposable`. Verification in `Decode`/`DecodeAsync` uses `CryptographicOperations.FixedTimeEquals`, enforces `MaxCursorInputLength = 8192`, and validates optional `ICursorReplayStore` nonces.
 
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<T>> ToPagedListAsync(this IQueryable<T> source, FilterParameters filter, SortParameters sortBy, PaginationParameters parameters, bool countTotal, bool useApproximateCount, int? maxPageSize, IEnumerable<string>? allowedProperties, CancellationToken cancellationToken, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `FilterParameters filter`
-- `SortParameters sortBy`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `bool useApproximateCount`
-- `int? maxPageSize`
-- `IEnumerable<string>? allowedProperties`
-- `CancellationToken cancellationToken`
-- `IPaginationOptions? options`
-
-**Return:** `Task<IPagedList<T>>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<TResult>> ToPagedListAsync(this IQueryable<T> source, FilterParameters filter, SortParameters sortBy, Expression<Func<T, TResult>> selector, PaginationParameters parameters, bool countTotal, bool useApproximateCount, int? maxPageSize, IEnumerable<string>? allowedProperties, CancellationToken cancellationToken, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `FilterParameters filter`
-- `SortParameters sortBy`
-- `Expression<Func<T, TResult>> selector`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `bool useApproximateCount`
-- `int? maxPageSize`
-- `IEnumerable<string>? allowedProperties`
-- `CancellationToken cancellationToken`
-- `IPaginationOptions? options`
-
-**Return:** `Task<IPagedList<TResult>>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToPagedListBatchedAsync`
-
-**Signature:**
-```csharp
-public System.Collections.Generic.IAsyncEnumerable<IPagedList<T>> ToPagedListBatchedAsync(this IQueryable<T> source, int batchSize, CancellationToken cancellationToken, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `int batchSize`
-- `CancellationToken cancellationToken`
-- `IPaginationOptions? options`
-
-**Return:** `System.Collections.Generic.IAsyncEnumerable<IPagedList<T>>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(this IQueryable<T> source, Expression<Func<T, TKey>> keySelector, CursorPaginationParameters parameters, SortDirection direction, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorPagedListFactory? factory, CancellationToken cancellationToken, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TKey>> keySelector`
-- `CursorPaginationParameters parameters`
-- `SortDirection direction`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorPagedListFactory? factory`
-- `CancellationToken cancellationToken`
-- `IPaginationOptions? options`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(this IQueryable<T> source, Expression<Func<T, TKey>> keySelector, TKey? afterKey, CursorPaginationParameters parameters, SortDirection direction, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorPagedListFactory? factory, CancellationToken cancellationToken, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TKey>> keySelector`
-- `TKey? afterKey`
-- `CursorPaginationParameters parameters`
-- `SortDirection direction`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorPagedListFactory? factory`
-- `CancellationToken cancellationToken`
-- `IPaginationOptions? options`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ToPagedAsyncEnumerable`
-
-**Signature:**
-```csharp
-public IAsyncEnumerable<T> ToPagedAsyncEnumerable(this IQueryable<T> source, PaginationParameters parameters, int? maxPageSize, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `PaginationParameters parameters`
-- `int? maxPageSize`
-- `IPaginationOptions? options`
-
-**Return:** `IAsyncEnumerable<T>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `AsPagedAsyncEnumerable`
-
-**Signature:**
-```csharp
-public IAsyncEnumerable<T> AsPagedAsyncEnumerable(this IQueryable<T> source, PaginationParameters parameters, int? maxPageSize)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `PaginationParameters parameters`
-- `int? maxPageSize`
-
-**Return:** `IAsyncEnumerable<T>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ApplySort`
-
-**Signature:**
-```csharp
-public IQueryable<T> ApplySort(this IQueryable<T> source, SortParameters sortBy, SortDirection direction, Expression<Func<T, object>>? defaultSort, IEnumerable<string>? allowedProperties)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `SortParameters sortBy`
-- `SortDirection direction`
-- `Expression<Func<T, object>>? defaultSort`
-- `IEnumerable<string>? allowedProperties`
-
-**Return:** `IQueryable<T>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-#### `ApplyFilter`
-
-**Signature:**
-```csharp
-public IQueryable<T> ApplyFilter(this IQueryable<T> source, FilterParameters parameters, int maxComplexity, FilterUnknownFieldBehavior unknownFieldBehavior, System.Collections.Generic.IEnumerable<string>? allowedProperties, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `FilterParameters parameters`
-- `int maxComplexity`
-- `FilterUnknownFieldBehavior unknownFieldBehavior`
-- `System.Collections.Generic.IEnumerable<string>? allowedProperties`
-- `IPaginationOptions? options`
-
-**Return:** `IQueryable<T>`
-
-**When to use:** Use in standard implementations of QueryableExtensions.
-
----
-## `QueryableOptimizedExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
-
-### Public Methods
-
-#### `ToPagedListDeferredAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<T>> ToPagedListDeferredAsync(this IQueryable<T> source, Expression<Func<T, TKey>> keySelector, PaginationParameters parameters, bool countTotal, int? maxPageSize, CancellationToken cancellationToken, int deferredMaxPageSize)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TKey>> keySelector`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `CancellationToken cancellationToken`
-- `int deferredMaxPageSize`
-
-**Return:** `Task<IPagedList<T>>`
-
-**When to use:** Use in standard implementations of QueryableOptimizedExtensions.
-
----
-## `PaginationGrpcExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.Grpc`
-
-### Public Methods
-
-#### `ToParameters`
-
-**Signature:**
-```csharp
-public PaginationParameters ToParameters(this PaginationParametersMessage? message, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this PaginationParametersMessage? message`
-- `IPaginationOptions? options`
-
-**Return:** `PaginationParameters`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToParameters`
-
-**Signature:**
-```csharp
-public CursorPaginationParameters ToParameters(this CursorPaginationParametersMessage? message, IPaginationOptions? options)
-```
-
-**Parameters:**
-- `this CursorPaginationParametersMessage? message`
-- `IPaginationOptions? options`
-
-**Return:** `CursorPaginationParameters`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToParameters`
-
-**Signature:**
-```csharp
-public FilterParameters ToParameters(this FilterParametersMessage? message)
-```
-
-**Parameters:**
-- `this FilterParametersMessage? message`
-
-**Return:** `FilterParameters`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToParameters`
-
-**Signature:**
-```csharp
-public SortParameters ToParameters(this SortParametersMessage? message)
-```
-
-**Parameters:**
-- `this SortParametersMessage? message`
-
-**Return:** `SortParameters`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToMessage`
-
-**Signature:**
-```csharp
-public PagedListMetadataMessage ToMessage(this IPagedList pagedList)
-```
-
-**Parameters:**
-- `this IPagedList pagedList`
-
-**Return:** `PagedListMetadataMessage`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToMessage`
-
-**Signature:**
-```csharp
-public PagedListMetadataMessage ToMessage(this IPagedList<T> pagedList)
-```
-
-**Parameters:**
-- `this IPagedList<T> pagedList`
-
-**Return:** `PagedListMetadataMessage`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToMessage`
-
-**Signature:**
-```csharp
-public CursorPagedListMetadataMessage ToMessage(this ICursorPagedList pagedList)
-```
-
-**Parameters:**
-- `this ICursorPagedList pagedList`
-
-**Return:** `CursorPagedListMetadataMessage`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToMessage`
-
-**Signature:**
+### 6. Basic Example
 ```csharp
-public CursorPagedListMetadataMessage ToMessage(this ICursorPagedList<T> pagedList)
-```
+using System.Security.Cryptography;
+using EricksonLopez.Pagination;
 
-**Parameters:**
-- `this ICursorPagedList<T> pagedList`
-
-**Return:** `CursorPagedListMetadataMessage`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToMessage`
-
-**Signature:**
-```csharp
-public TResponse ToMessage(this IPagedList<TSource> pagedList, TResponse response, Action<TResponse, PagedListMetadataMessage> configureMetadata)
+byte[] key = RandomNumberGenerator.GetBytes(32);
+using var encoder = new HmacCursorEncoder(key);
+string? token = encoder.Encode("1042");
+string? raw = encoder.Decode(token); // "1042"
 ```
-
-**Parameters:**
-- `this IPagedList<TSource> pagedList`
-- `TResponse response`
-- `Action<TResponse, PagedListMetadataMessage> configureMetadata`
-
-**Return:** `TResponse`
 
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-#### `ToMessage`
-
-**Signature:**
+### 7. Advanced Example
 ```csharp
-public TResponse ToMessage(this ICursorPagedList<TSource> pagedList, TResponse response, Action<TResponse, CursorPagedListMetadataMessage> configureMetadata)
-```
-
-**Parameters:**
-- `this ICursorPagedList<TSource> pagedList`
-- `TResponse response`
-- `Action<TResponse, CursorPagedListMetadataMessage> configureMetadata`
-
-**Return:** `TResponse`
-
-**When to use:** Use in standard implementations of PaginationGrpcExtensions.
-
----
-## `FindFluentPaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.MongoDB`
-
-### Public Methods
+using System;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination;
 
-#### `ToPagedListAsync`
+byte[] key = RandomNumberGenerator.GetBytes(32);
+var replayStore = new InMemoryCursorReplayStore();
+using var encoder = new HmacCursorEncoder(
+    secretKey: key,
+    timeToLive: TimeSpan.FromMinutes(15),
+    clockSkewTolerance: TimeSpan.FromSeconds(30),
+    replayStore: replayStore,
+    tenantContextProvider: static () => "tenant-alpha");
 
-**Signature:**
-```csharp
-public Task<IPagedList<TProjection>> ToPagedListAsync(this IFindFluent<TDocument, TProjection> find, PaginationParameters parameters, bool countTotal, int defaultPageSize, int? maxPageSize, IPagedListFactory? factory, CancellationToken cancellationToken)
+string? token = encoder.Encode("2026-01-01T00:00:00Z|1042");
+string? verified = await encoder.DecodeAsync(token);
 ```
-
-**Parameters:**
-- `this IFindFluent<TDocument, TProjection> find`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `IPagedListFactory? factory`
-- `CancellationToken cancellationToken`
 
-**Return:** `Task<IPagedList<TProjection>>`
+### 8. Best Practices
+- Configure a singleton `HmacCursorEncoder` in `AddPagination(o => o.Cursor.Encoder = ...)` with a 32+ byte secret from Secrets Manager/Vault.
 
-**When to use:** Use in standard implementations of FindFluentPaginationExtensions.
+### 9. Performance Profile
+Sub-microsecond encode/decode (< 0.5 us) using stack-allocated HMAC buffers and zero-allocation `FixedTimeEquals`.
 
----
-#### `ToCursorPagedListAsync`
+### 10. Common Errors
+- Using `HmacCursorEncoder.DevelopmentDefault` in `Production` throws `InvalidOperationException` at startup (`BC-016`) and triggers analyzer `PAG008`.
 
-**Signature:**
-```csharp
-public Task<ICursorPagedList<TDocument>> ToCursorPagedListAsync(this IFindFluent<TDocument, TDocument> find, Expression<Func<TDocument, TKey>> keySelector, CursorPaginationParameters parameters, EricksonLopez.Pagination.Abstractions.SortDirection direction, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorPagedListFactory? factory, ICursorDecoderRegistry? decoderRegistry, CancellationToken cancellationToken)
-```
+### 11. When to Use
+Use in all production keyset pagination, Relay connections, Cosmos DB, and Elasticsearch deployments.
 
-**Parameters:**
-- `this IFindFluent<TDocument, TDocument> find`
-- `Expression<Func<TDocument, TKey>> keySelector`
-- `CursorPaginationParameters parameters`
-- `EricksonLopez.Pagination.Abstractions.SortDirection direction`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorPagedListFactory? factory`
-- `ICursorDecoderRegistry? decoderRegistry`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<TDocument>>`
-
-**When to use:** Use in standard implementations of FindFluentPaginationExtensions.
+### 12. When NOT to Use
+Do not use `HmacCursorEncoder` if cursor payloads contain sensitive PII that must be encrypted rather than merely tamper-proof (`ADR-0014`).
 
 ---
-## `MongoAsyncEnumerableExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.MongoDB`
-
-### Public Methods
 
-#### `ToPagedAsyncEnumerable`
+## `EricksonLopez.Pagination.PagedListExtensions.LazyMap`
 
-**Signature:**
+### 1. Signature
 ```csharp
-public IAsyncEnumerable<T> ToPagedAsyncEnumerable(this IQueryable<T> source, PaginationParameters parameters, int? maxPageSize)
+public static IPagedList<TResult> LazyMap<TSource, TResult>(this IPagedList<TSource> source, Func<TSource, TResult> selector)
 ```
 
-**Parameters:**
-- `this IQueryable<T> source`
-- `PaginationParameters parameters`
-- `int? maxPageSize`
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `source` | `IPagedList<TSource>` | Non-null source paged list (also overloaded for `ICountedPagedList<TSource>`). | Non-null source paged list (also overloaded for `ICountedPagedList<TSource>`) | None (required) |
+| `selector` | `Func<TSource, TResult>` | Non-null projection delegate executed lazily on element access or enumeration. | Non-null projection delegate executed lazily on element access or enumeration | None (required) |
 
-**Return:** `IAsyncEnumerable<T>`
+### 3. Returns
+A deferred `IPagedList<TResult>` (or `ICountedPagedList<TResult>`) preserving all pagination metadata (`Page`, `PageSize`, `TotalCount`, `TotalPages`, `HasNextPage`, `HasPreviousPage`).
 
-**When to use:** Use in standard implementations of MongoAsyncEnumerableExtensions.
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `source` or `selector` is `null`.
 
----
-## `MongoCursorPaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.MongoDB`
-
-### Public Methods
-
-#### `ToCursorPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ToCursorPagedListAsync(this IQueryable<T> source, Expression<Func<T, TKey>> keySelector, CursorPaginationParameters parameters, EricksonLopez.Pagination.Abstractions.SortDirection direction, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorPagedListFactory? factory, ICursorDecoderRegistry? decoderRegistry, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TKey>> keySelector`
-- `CursorPaginationParameters parameters`
-- `EricksonLopez.Pagination.Abstractions.SortDirection direction`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorPagedListFactory? factory`
-- `ICursorDecoderRegistry? decoderRegistry`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<T>>`
-
-**When to use:** Use in standard implementations of MongoCursorPaginationExtensions.
-
----
-#### `ToCursorPagedListAsync`
+### 5. Remarks
+Defers projection until JSON serialization or enumeration, eliminating intermediate `TResult[]` / `List<TResult>` heap allocations on hot API paths.
 
-**Signature:**
+### 6. Basic Example
 ```csharp
-public Task<ICursorPagedList<TProjection>> ToCursorPagedListAsync(this IQueryable<TDocument> source, Expression<Func<TDocument, TKey>> keySelector, Expression<Func<TDocument, TProjection>> projection, CursorPaginationParameters parameters, EricksonLopez.Pagination.Abstractions.SortDirection direction, int defaultPageSize, int? maxPageSize, ICursorEncoder? cursorEncoder, ICursorPagedListFactory? factory, ICursorDecoderRegistry? decoderRegistry, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IQueryable<TDocument> source`
-- `Expression<Func<TDocument, TKey>> keySelector`
-- `Expression<Func<TDocument, TProjection>> projection`
-- `CursorPaginationParameters parameters`
-- `EricksonLopez.Pagination.Abstractions.SortDirection direction`
-- `int defaultPageSize`
-- `int? maxPageSize`
-- `ICursorEncoder? cursorEncoder`
-- `ICursorPagedListFactory? factory`
-- `ICursorDecoderRegistry? decoderRegistry`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<ICursorPagedList<TProjection>>`
-
-**When to use:** Use in standard implementations of MongoCursorPaginationExtensions.
-
----
-## `MongoOffsetPaginationExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.MongoDB`
-
-### Public Methods
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.Abstractions;
 
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<T>> ToPagedListAsync(this IQueryable<T> source, PaginationParameters parameters, bool countTotal, int? maxPageSize, IPagedListFactory? factory, CancellationToken cancellationToken)
+var entities = PagedList<int>.WithCount([1, 2, 3], PaginationParameters.Default, 3);
+IPagedList<string> dtos = entities.LazyMap(id => $"Item-{id}");
 ```
 
-**Parameters:**
-- `this IQueryable<T> source`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `IPagedListFactory? factory`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<IPagedList<T>>`
-
-**When to use:** Use in standard implementations of MongoOffsetPaginationExtensions.
-
----
-#### `ToPagedListAsync`
-
-**Signature:**
+### 7. Advanced Example
 ```csharp
-public Task<IPagedList<TResult>> ToPagedListAsync(this IQueryable<T> source, Expression<Func<T, TResult>> selector, PaginationParameters parameters, bool countTotal, int? maxPageSize, IPagedListFactory? factory, CancellationToken cancellationToken)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `Expression<Func<T, TResult>> selector`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `IPagedListFactory? factory`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<IPagedList<TResult>>`
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.Abstractions;
 
-**When to use:** Use in standard implementations of MongoOffsetPaginationExtensions.
-
----
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<T>> ToPagedListAsync(this IQueryable<T> source, FilterParameters filter, SortParameters sortBy, PaginationParameters parameters, bool countTotal, int? maxPageSize, IPagedListFactory? factory, FilterUnknownFieldBehavior unknownFieldBehavior, CancellationToken cancellationToken)
+ICountedPagedList<int> counted = CountedPagedList<int>.WithCount([10, 20], new PaginationParameters(1, 2), 100);
+ICountedPagedList<decimal> prices = counted.LazyMap(x => x * 1.15m);
 ```
 
-**Parameters:**
-- `this IQueryable<T> source`
-- `FilterParameters filter`
-- `SortParameters sortBy`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `IPagedListFactory? factory`
-- `FilterUnknownFieldBehavior unknownFieldBehavior`
-- `CancellationToken cancellationToken`
+### 8. Best Practices
+- Use `LazyMap` when the resulting collection is serialized once over HTTP; use `Map` when callers index elements repeatedly.
 
-**Return:** `Task<IPagedList<T>>`
+### 9. Performance Profile
+$O(1)$ wrapper allocation; zero intermediate array/list allocation.
 
-**When to use:** Use in standard implementations of MongoOffsetPaginationExtensions.
+### 10. Common Errors
+- Enumerating a `LazyMap` result multiple times re-invokes `selector` on each pass; use `.Map(...)` if multiple enumerations occur.
 
----
-#### `ToPagedListAsync`
-
-**Signature:**
-```csharp
-public Task<IPagedList<TResult>> ToPagedListAsync(this IQueryable<T> source, FilterParameters filter, SortParameters sortBy, Expression<Func<T, TResult>> selector, PaginationParameters parameters, bool countTotal, int? maxPageSize, IPagedListFactory? factory, FilterUnknownFieldBehavior unknownFieldBehavior, CancellationToken cancellationToken)
-```
+### 11. When to Use
+Use on high-throughput REST endpoints mapping entities to DTOs right before `ToPagedResponse()`.
 
-**Parameters:**
-- `this IQueryable<T> source`
-- `FilterParameters filter`
-- `SortParameters sortBy`
-- `Expression<Func<T, TResult>> selector`
-- `PaginationParameters parameters`
-- `bool countTotal`
-- `int? maxPageSize`
-- `IPagedListFactory? factory`
-- `FilterUnknownFieldBehavior unknownFieldBehavior`
-- `CancellationToken cancellationToken`
-
-**Return:** `Task<IPagedList<TResult>>`
-
-**When to use:** Use in standard implementations of MongoOffsetPaginationExtensions.
+### 12. When NOT to Use
+Do not use when `selector` performs expensive I/O or is enumerated multiple times; use eager `.Map(...)` or server-side `Select(...)`.
 
 ---
-## `MongoQueryableFilterExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.MongoDB`
 
-### Public Methods
+## `EricksonLopez.Pagination.EntityFrameworkCore.QueryableExtensions.Keyset`
 
-#### `ApplySort`
-
-**Signature:**
+### 1. Signature
 ```csharp
-public IQueryable<T> ApplySort(this IQueryable<T> source, SortParameters sortBy, EricksonLopez.Pagination.Abstractions.SortDirection direction, Expression<Func<T, object>>? defaultSort)
+public static KeysetBuilder<T> Keyset<T>(
+    this IQueryable<T> source,
+    CursorPaginationParameters parameters,
+    int defaultPageSize = 10,
+    ICursorEncoder? cursorEncoder = null,
+    bool acceptLegacyCursors = false)
 ```
 
-**Parameters:**
-- `this IQueryable<T> source`
-- `SortParameters sortBy`
-- `EricksonLopez.Pagination.Abstractions.SortDirection direction`
-- `Expression<Func<T, object>>? defaultSort`
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `source` | `IQueryable<T>` | Non-null EF Core `IQueryable<T>` (must NOT be pre-ordered; `PAG004`). | Non-null EF Core `IQueryable<T>` (must NOT be pre-ordered; `PAG004`) | None (required) |
+| `parameters` | `CursorPaginationParameters` | Cursor pagination parameters (`First`/`After` or `Last`/`Before`). | Must satisfy contract type and state invariants | None (required) |
+| `defaultPageSize` | `int` | Fallback page size when `First`/`Last` is null (`>= 1`). | Fallback page size when `First`/`Last` is null (`>= 1`) | `10` |
+| `cursorEncoder` | `ICursorEncoder?` | Explicit secure cursor encoder (`PAG006`). | Optional; may be `null` | `null` |
+| `acceptLegacyCursors` | `bool` | Legacy v1 cursor opt-in; defaults to `false` (`BC-015`). | Must satisfy contract type and state invariants | `false` |
 
-**Return:** `IQueryable<T>`
+### 3. Returns
+A fluent `KeysetBuilder<T>` supporting `.WithTenant(...)`, `.Ascending(...)`, `.Descending(...)`, `.SortBy(...)`, `.ToCursorPagedListAsync(...)`, `.ToPagedAsyncEnumerable()`, `.ToStreamingAsyncEnumerable(...)`, and `.GetKeysetSchemaFingerprint()`.
 
-**When to use:** Use in standard implementations of MongoQueryableFilterExtensions.
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `source` is `null`.
+- Terminal `ToCursorPagedListAsync` throws `InvalidOperationException` if no sort columns were registered, or `InvalidPaginationCursorException` / `ExpiredPaginationCursorException` / `ReplayedPaginationCursorException` on invalid cursors.
 
----
-#### `ApplyFilter`
+### 5. Remarks
+Injects index-seek bounding conditions (`ADR-0019`), parameterizes cursor values via `KeysetCursorValueBox<TValue>` (`BC-022`), and validates 32-bit FNV-1a schema fingerprints (`ADR-0007`).
 
-**Signature:**
+### 6. Basic Example
 ```csharp
-public IQueryable<T> ApplyFilter(this IQueryable<T> source, FilterParameters filter, int maxComplexity, FilterUnknownFieldBehavior unknownFieldBehavior)
-```
-
-**Parameters:**
-- `this IQueryable<T> source`
-- `FilterParameters filter`
-- `int maxComplexity`
-- `FilterUnknownFieldBehavior unknownFieldBehavior`
-
-**Return:** `IQueryable<T>`
-
-**When to use:** Use in standard implementations of MongoQueryableFilterExtensions.
-
----
-## `PaginationOperationFilter` (class)
-**Namespace:** `EricksonLopez.Pagination.OpenApi`
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.EntityFrameworkCore;
 
-### Public Methods
+public static Task<ICursorPagedList<Item>> FetchAsync(IQueryable<Item> query, CursorPaginationParameters cursor, ICursorEncoder encoder, CancellationToken ct)
+    => query.Keyset(cursor, cursorEncoder: encoder)
+            .Ascending(x => x.Id)
+            .ToCursorPagedListAsync(cancellationToken: ct);
 
-#### `Apply`
-
-**Signature:**
-```csharp
-public void Apply(OpenApiOperation operation, OperationFilterContext context)
+public sealed class Item { public int Id { get; set; } }
 ```
-
-**Parameters:**
-- `OpenApiOperation operation`
-- `OperationFilterContext context`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of PaginationOperationFilter.
-
----
-## `PaginationSwaggerGenOptionsExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.OpenApi`
-
-### Public Methods
 
-#### `AddPaginationSupport`
-
-**Signature:**
+### 7. Advanced Example
 ```csharp
-public void AddPaginationSupport(this SwaggerGenOptions options)
-```
-
-**Parameters:**
-- `this SwaggerGenOptions options`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of PaginationSwaggerGenOptionsExtensions.
-
----
-## `CursorDecoderGenerator` (class)
-**Namespace:** `EricksonLopez.Pagination.SourceGenerators`
-
-### Public Methods
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.EntityFrameworkCore;
 
-#### `Initialize`
+public static Task<ICursorPagedList<string>> FetchTenantAsync(
+    IQueryable<TenantItem> query,
+    CursorPaginationParameters cursor,
+    ICursorEncoder encoder,
+    CancellationToken ct)
+    => query.Where(x => x.TenantId == "t1")
+            .Keyset(cursor, defaultPageSize: 25, cursorEncoder: encoder)
+            .WithTenant("t1")
+            .Descending(x => x.CreatedAt)
+            .Ascending(x => x.Id)
+            .ToCursorPagedListAsync(x => x.Name, cancellationToken: ct);
 
-**Signature:**
-```csharp
-public void Initialize(IncrementalGeneratorInitializationContext context)
+public sealed class TenantItem { public int Id { get; set; } public string TenantId { get; set; } = ""; public string Name { get; set; } = ""; public DateTimeOffset CreatedAt { get; set; } }
 ```
-
-**Parameters:**
-- `IncrementalGeneratorInitializationContext context`
-
-**Return:** `void`
-
-**When to use:** Use in standard implementations of CursorDecoderGenerator.
-
----
-
-## `ICursorReplayStore` (interface)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-Defines a store for recording and validating single-use cursor nonces to protect against replay attacks.
 
-### Public Methods
+### 8. Best Practices
+- Keep keyset chains to `<= 5` columns (`PAG007`) and end with a unique tie-breaker.
 
-#### `TryAcquireNonce`
-**Signature:**
-```csharp
-public bool TryAcquireNonce(string nonce, TimeSpan timeToLive)
-```
-**Parameters:**
-- `string nonce`: The unique nonce embedded within the cursor.
-- `TimeSpan timeToLive`: The duration during which the nonce must be remembered.
+### 9. Performance Profile
+$O(\log N)$ B-Tree index seek regardless of page depth; fetches `PageSize + 1` in a single query.
 
-**Return:** `bool` (`true` if nonce was fresh and recorded; `false` if replayed).
+### 10. Common Errors
+- Calling `.OrderBy(...)` before `.Keyset(...)` triggers analyzer `PAG004`.
 
-**When to use:** In cursor verification pipelines to ensure single-use replay protection.
-
-#### `TryAcquireNonceAsync`
-**Signature:**
-```csharp
-public Task<bool> TryAcquireNonceAsync(string nonce, TimeSpan timeToLive, CancellationToken cancellationToken = default)
-```
-**Parameters:**
-- `string nonce`
-- `TimeSpan timeToLive`
-- `CancellationToken cancellationToken`
+### 11. When to Use
+Use for all large-table EF Core endpoints, infinite feeds, and multi-tenant cursor APIs.
 
-**Return:** `Task<bool>`
+### 12. When NOT to Use
+Do not use when random page-number jumps (`page=42`) are mandatory; use `ToPagedListAsync` or `ToPagedListDeferredAsync`.
 
 ---
-
-## `InMemoryCursorReplayStore` (class)
-**Namespace:** `EricksonLopez.Pagination`
 
-In-memory reference implementation of `ICursorReplayStore` with thread-safe nonce eviction.
+## `EricksonLopez.Pagination.EntityFrameworkCore.QueryableExtensions.ToPagedListAsync`
 
-### Public Methods
-
-#### `TryAcquireNonce`
-**Signature:**
+### 1. Signature
 ```csharp
-public bool TryAcquireNonce(string nonce, TimeSpan timeToLive)
+public static Task<IPagedList<T>> ToPagedListAsync<T>(
+    this IQueryable<T> source,
+    PaginationParameters parameters,
+    bool countTotal = true,
+    int? maxPageSize = null,
+    bool useApproximateCount = false,
+    IPaginationOptions? options = null,
+    CancellationToken cancellationToken = default)
 ```
-**Return:** `bool`
-
----
-
-## `ReplayedPaginationCursorException` (class)
-**Namespace:** `EricksonLopez.Pagination.Abstractions`
-
-Exception thrown when a single-use pagination cursor is consumed more than once (replay attack detected). Inherits from `InvalidPaginationCursorException`.
-
-### Public Properties
-- `string? Nonce`: The extracted nonce that was detected as replayed.
-- `string? OpaqueCursor`: The opaque cursor string that triggered the replay detection.
-
----
-
-## `DapperKeysetBuilder<T>` (class)
-**Namespace:** `EricksonLopez.Pagination.Dapper`
-
-A fluent builder for multi-column keyset (cursor) pagination queries executed via Dapper. Combines `CursorSqlBuilder` SQL generation with typed cursor encoding/decoding.
 
-### Public Methods
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `source` | `IQueryable<T>` | Ordered queryable (`OrderBy` required by `PAG002`). | Ordered queryable (`OrderBy` required by `PAG002`) | None (required) |
+| `parameters` | `PaginationParameters` | Offset page and page size. | Must satisfy contract type and state invariants | None (required) |
+| `countTotal` | `bool` | Whether to execute `COUNT(*)`. Set `false` for `N+1` lookahead. | Must satisfy contract type and state invariants | `true` |
+| `maxPageSize` | `int?` | Upper clamp for `PageSize` (falls back to `options?.MaxPageSize` or default). | Optional; may be `null` | `null` |
+| `useApproximateCount` | `bool` | Uses database catalog statistics when supported. | Must satisfy contract type and state invariants | `false` |
+| `options` | `IPaginationOptions?` | Optional configuration contract. | Optional; may be `null` | `null` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
 
-#### `Select`
-**Signature:**
-```csharp
-public DapperKeysetBuilder<T> Select(string columns)
-```
-**Return:** `DapperKeysetBuilder<T>`
+### 3. Returns
+A `Task<IPagedList<T>>` (`CountedPagedList<T>` when `countTotal: true`, `PagedList<T>` otherwise).
 
-#### `From`
-**Signature:**
-```csharp
-public DapperKeysetBuilder<T> From(string table)
-```
-**Return:** `DapperKeysetBuilder<T>`
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `source` is `null`.
+- Throws `ArgumentOutOfRangeException` if `(Page - 1) * EffectivePageSize > int.MaxValue` (`BC-011`).
 
-#### `Where`
-**Signature:**
-```csharp
-public DapperKeysetBuilder<T> Where(string condition)
-```
-**Return:** `DapperKeysetBuilder<T>`
+### 5. Remarks
+Additional overloads support `Expression<Func<T, TResult>> selector` projection and integrated `FilterParameters` + `SortParameters` pipelines.
 
-#### `OrderBy`
-**Signature:**
+### 6. Basic Example
 ```csharp
-public DapperKeysetBuilder<T> OrderBy(string column, SortDirection direction = SortDirection.Ascending)
-```
-**Return:** `DapperKeysetBuilder<T>`
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.EntityFrameworkCore;
 
-#### `ThenBy`
-**Signature:**
-```csharp
-public DapperKeysetBuilder<T> ThenBy(string column, SortDirection direction = SortDirection.Ascending)
-```
-**Return:** `DapperKeysetBuilder<T>`
+public static Task<IPagedList<Row>> GetPageAsync(IQueryable<Row> rows, PaginationParameters p, CancellationToken ct)
+    => rows.OrderBy(r => r.Id).ToPagedListAsync(p, cancellationToken: ct);
 
-#### `WithCursorColumns`
-**Signature:**
-```csharp
-public DapperKeysetBuilder<T> WithCursorColumns(params Func<T, string?>[] selectors)
+public sealed class Row { public int Id { get; set; } }
 ```
-**Return:** `DapperKeysetBuilder<T>`
 
-#### `WithCursorDecoder`
-**Signature:**
+### 7. Advanced Example
 ```csharp
-public DapperKeysetBuilder<T> WithCursorDecoder(params Func<string[], object?>[] decoders)
-```
-**Return:** `DapperKeysetBuilder<T>`
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.EntityFrameworkCore;
 
-#### `UseDialect`
-**Signature:**
-```csharp
-public DapperKeysetBuilder<T> UseDialect(DatabaseDialect dialect)
-```
-**Return:** `DapperKeysetBuilder<T>`
+public static Task<IPagedList<string>> SearchAsync(
+    IQueryable<Row> rows,
+    FilterParameters filter,
+    SortParameters sort,
+    PaginationParameters p,
+    CancellationToken ct)
+    => rows.ToPagedListAsync(filter, sort, r => r.Name, p, allowedProperties: ["Id", "Name"], cancellationToken: ct);
 
-#### `ExecuteAsync`
-**Signature:**
-```csharp
-public Task<ICursorPagedList<T>> ExecuteAsync(CancellationToken cancellationToken = default)
+public sealed class Row { public int Id { get; set; } public string Name { get; set; } = ""; }
 ```
-**Return:** `Task<ICursorPagedList<T>>`
 
-**When to use:** For high-performance, multi-column keyset queries in Dapper / micro-ORM environments.
+### 8. Best Practices
+- Use `ToPagedListWithoutCountAsync` when total counts are unnecessary.
 
----
+### 9. Performance Profile
+Two DB round-trips (`COUNT(*)` + `OFFSET/FETCH`) when `countTotal: true`; $O(N)$ relative to offset depth.
 
-## `KeysetPartition<TKey>` (record)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
+### 10. Common Errors
+- Omitting `.OrderBy(...)` before `ToPagedListAsync` triggers `PAG002`.
 
-Represents a bounded keyset partition for parallel execution.
+### 11. When to Use
+Use for small-to-medium datasets or admin data grids requiring numbered pages.
 
-### Properties
-- `int PartitionIndex`
-- `TKey? LowerBound`
-- `TKey? UpperBound`
-- `string? StartCursor`
-- `string? EndCursor`
+### 12. When NOT to Use
+Do not use on deep pages (`PageDepth > 500`) over millions of rows; use `Keyset(...)` or `ToPagedListDeferredAsync`.
 
 ---
-
-## `KeysetPartitioningExtensions` (class)
-**Namespace:** `EricksonLopez.Pagination.EntityFrameworkCore`
-
-Provides extension methods to partition a keyset queryable into multiple disjoint ranges for parallel worker processing.
 
-### Public Methods
+## `EricksonLopez.Pagination.EntityFrameworkCore.KeysetPartitioningExtensions.PartitionByKeysetAsync`
 
-#### `SplitKeysetPartitionsAsync` (int key)
-**Signature:**
+### 1. Signature
 ```csharp
-public static Task<IReadOnlyList<KeysetPartition<int>>> SplitKeysetPartitionsAsync<T>(
+public static Task<IReadOnlyList<KeysetPartition<int>>> PartitionByKeysetAsync<T>(
     this IQueryable<T> source,
     Expression<Func<T, int>> keySelector,
     int partitionCount,
     ICursorEncoder? cursorEncoder = null,
     CancellationToken cancellationToken = default)
 ```
-**Return:** `Task<IReadOnlyList<KeysetPartition<int>>>`
 
-#### `SplitKeysetPartitionsAsync` (long key)
-**Signature:**
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `source` | `IQueryable<T>` | Queryable dataset to partition. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `keySelector` | `Expression<Func<T, int>>` | Integer (or `long` overload) primary/unique key selector. | Must satisfy contract type and state invariants | None (required) |
+| `partitionCount` | `int` | Desired number of disjoint ranges (`>= 1`). | Desired number of disjoint ranges (`>= 1`) | None (required) |
+| `cursorEncoder` | `ICursorEncoder?` | Optional encoder for pre-signed boundary cursors. | Optional; may be `null` | `null` |
+| `cancellationToken` | `CancellationToken` | Cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
+
+### 3. Returns
+`Task<IReadOnlyList<KeysetPartition<int>>>` (or `<long>`) containing inclusive `[LowerBound, UpperBound]` boundaries.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `source` or `keySelector` is `null`.
+- Throws `ArgumentOutOfRangeException` if `partitionCount < 1`.
+
+### 5. Remarks
+Also exposed as `SplitKeysetPartitionsAsync`. Ideal for parallel ETL workers (`ADR-0036`).
+
+### 6. Basic Example
 ```csharp
-public static Task<IReadOnlyList<KeysetPartition<long>>> SplitKeysetPartitionsAsync<T>(
-    this IQueryable<T> source,
-    Expression<Func<T, long>> keySelector,
-    int partitionCount,
-    ICursorEncoder? cursorEncoder = null,
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.EntityFrameworkCore;
+
+public static Task<IReadOnlyList<KeysetPartition<int>>> PartitionAsync(IQueryable<Item> q, CancellationToken ct)
+    => q.SplitKeysetPartitionsAsync(x => x.Id, partitionCount: 4, cancellationToken: ct);
+
+public sealed class Item { public int Id { get; set; } }
+```
+
+### 7. Advanced Example
+```csharp
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.EntityFrameworkCore;
+
+public static async Task StreamPartitionsAsync(IQueryable<Item> q, ICursorEncoder encoder, CancellationToken ct)
+{
+    var parts = await q.PartitionByKeysetAsync(x => (long)x.Id, 4, encoder, ct);
+    foreach (var part in parts)
+    {
+        await foreach (var item in q.Where(x => x.Id >= part.LowerBound && x.Id <= part.UpperBound).AsKeysetStreamAsync(x => x.Id, cursorEncoder: encoder, cancellationToken: ct))
+        {
+            _ = item.Id;
+        }
+    }
+}
+
+public sealed class Item { public long Id { get; set; } }
+```
+
+### 8. Best Practices
+- Pair with independent `IServiceScope` / `DbContext` instances per worker.
+
+### 9. Performance Profile
+Executes $O(P)$ `MIN`/`MAX`/percentile boundary probes once upfront; workers then stream in $O(\log N)$ per chunk.
+
+### 10. Common Errors
+- Forgetting `<= part.UpperBound` causes workers to overlap into adjacent partitions.
+
+### 11. When to Use
+Use for parallel batch backfills, ETL migrations, and distributed background processing.
+
+### 12. When NOT to Use
+Do not use for user-facing HTTP requests; use `Keyset(...)`.
+
+---
+
+## `EricksonLopez.Pagination.Dapper.DapperKeysetBuilder.ExecuteAsync`
+
+### 1. Signature
+```csharp
+public Task<ICursorPagedList<T>> ExecuteAsync(CancellationToken cancellationToken = default)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `cancellationToken` | `CancellationToken` | Optional cancellation token forwarded to Dapper `CommandDefinition`. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
+
+### 3. Returns
+`Task<ICursorPagedList<T>>` containing materialized rows and signed `StartCursor` / `EndCursor`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentException` in `From(...)` if table identifier syntax fails `ValidateTableName` (`BC-009`).
+- Throws `InvalidOperationException` if `OrderBy`/`ThenBy` count mismatches `WithCursorColumns`/`WithCursorDecoder` (`BC-013`).
+
+### 5. Remarks
+Supports `DatabaseDialect` (`PostgreSql`, `MySql`, `Sqlite`, `SqlServer`, `Oracle`), `.WithTenant(...)`, `.WithEncoder(...)`, symmetric percent-encoding (`%25`, `%7C`), and `Keyset` parameterization.
+
+### 6. Basic Example
+```csharp
+using System.Data;
+using System.Globalization;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Dapper;
+
+public static Task<ICursorPagedList<Row>> RunAsync(IDbConnection conn, CursorPaginationParameters cursor, ICursorEncoder encoder)
+    => new DapperKeysetBuilder<Row>(conn, cursor)
+        .Select("Id, Name")
+        .From("Products")
+        .OrderBy("Id")
+        .WithCursorColumns(static r => r.Id.ToString(CultureInfo.InvariantCulture))
+        .WithCursorDecoder(static p => int.Parse(p[0], CultureInfo.InvariantCulture))
+        .WithEncoder(encoder)
+        .UseDialect(DatabaseDialect.PostgreSql)
+        .ExecuteAsync();
+
+public sealed record Row(int Id, string Name);
+```
+
+### 7. Advanced Example
+```csharp
+using System.Data;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Dapper;
+
+public static Task<ICursorPagedList<Row>> RunCompositeAsync(IDbConnection conn, CursorPaginationParameters cursor, ICursorEncoder encoder, CancellationToken ct)
+    => new DapperKeysetBuilder<Row>(conn, cursor)
+        .Select("Id, Price")
+        .From("Products")
+        .Where("IsActive = @Active")
+        .WithParam(new { Active = true })
+        .OrderBy("Price", SortDirection.Descending)
+        .ThenBy("Id", SortDirection.Ascending)
+        .WithCursorColumns(
+            static r => r.Price.ToString(CultureInfo.InvariantCulture),
+            static r => r.Id.ToString(CultureInfo.InvariantCulture))
+        .WithCursorDecoder(
+            static p => decimal.Parse(p[0], CultureInfo.InvariantCulture),
+            static p => int.Parse(p[1], CultureInfo.InvariantCulture))
+        .WithTenant("tenant-alpha")
+        .WithEncoder(encoder)
+        .UseDialect(DatabaseDialect.SqlServer)
+        .ExecuteAsync(ct);
+
+public sealed record Row(int Id, decimal Price);
+```
+
+### 8. Best Practices
+- Always specify `.UseDialect(...)` matching your target database engine and `.WithEncoder(...)` from DI.
+
+### 9. Performance Profile
+Single parameterized SQL round-trip fetching `PageSize + 1` rows with zero ORM change tracking overhead.
+
+### 10. Common Errors
+- Passing inline subqueries into `.From("(SELECT ...) x")` throws `ArgumentException` (`BC-009`).
+
+### 11. When to Use
+Use for raw SQL microservices requiring multi-column keyset pagination across PostgreSQL/SQL Server/MySQL/SQLite/Oracle.
+
+### 12. When NOT to Use
+Do not use when EF Core `IQueryable<T>` already models your domain entities; use `KeysetBuilder<T>` in `EntityFrameworkCore`.
+
+---
+
+## `EricksonLopez.Pagination.Dapper.SqlStatementAnalyzer.AppendCursorFilter`
+
+### 1. Signature
+```csharp
+public static string AppendCursorFilter(string sql, string predicate)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `sql` | `string` | Non-empty base SQL query. | Non-empty base SQL query | None (required) |
+| `predicate` | `string` | Non-empty seek/filter predicate to inject before trailing `GROUP BY` or `HAVING`. | Non-empty seek/filter predicate to inject before trailing `GROUP BY` or `HAVING` | None (required) |
+
+### 3. Returns
+`string` containing the rewritten SQL with `WHERE <predicate>` or `AND <predicate>` placed at the final top-level query branch.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentException` if `sql` or `predicate` is `null` or whitespace.
+
+### 5. Remarks
+Uses `AnalyzeTopLevelQuery` (depth-0 lexical scanner skipping quoted identifiers, string literals, comments, and PostgreSQL `$$` dollar-quotes).
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.Dapper;
+
+string rewritten = SqlStatementAnalyzer.AppendCursorFilter("SELECT Id FROM Orders GROUP BY Id", "Id > @Cursor");
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Pagination.Dapper;
+
+const string query = "SELECT Id, COUNT(*) AS C FROM Orders WHERE Status = 'Paid' GROUP BY Id HAVING COUNT(*) > 1";
+bool hasWhere = SqlStatementAnalyzer.HasTopLevelWhereClause(query); // true
+SqlStatementAnalyzer.AnalyzeTopLevelQuery(query, out bool foundWhere, out int tailIndex);
+string safeSql = SqlStatementAnalyzer.AppendCursorFilter(query, "Id > @Cursor");
+```
+
+### 8. Best Practices
+- Combine with parameterized predicates (`Id > @Cursor`), never interpolated user input.
+
+### 9. Performance Profile
+Single-pass $O(L)$ span scan over SQL string length $L$; zero regex backtracking.
+
+### 10. Common Errors
+- Passing SQL fragments containing unbalanced parentheses yields unexpected depth tracking.
+
+### 11. When to Use
+Use when injecting keyset seek conditions into arbitrary raw SQL templates before `GROUP BY`/`HAVING`.
+
+### 12. When NOT to Use
+Do not use when `DapperKeysetBuilder<T>` or `CursorSqlBuilder` already constructs the full query.
+
+---
+
+## `EricksonLopez.Pagination.Dapper.DbConnectionPaginationExtensions.ToPagedListWithWindowCountAsync`
+
+### 1. Signature
+```csharp
+public static Task<IPagedList<T>> ToPagedListWithWindowCountAsync<T, TRow>(
+    this IDbConnection connection,
+    string sql,
+    PaginationParameters parameters,
+    Func<TRow, T> itemSelector,
+    Func<TRow, long> windowCountSelector,
+    string? fallbackCountSql = null,
+    object? param = null,
+    IDbTransaction? transaction = null,
+    int? commandTimeout = null,
+    CommandType? commandType = null,
+    int? maxPageSize = 1000,
+    IPagedListFactory? factory = null,
     CancellationToken cancellationToken = default)
 ```
-**Return:** `Task<IReadOnlyList<KeysetPartition<long>>>`
 
----
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `connection` | `IDbConnection` | Open or Dapper-managed DB connection. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `sql` | `string` | SQL query returning `COUNT(*) OVER()` alongside row columns. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `parameters` | `PaginationParameters` | Offset pagination parameters. | Must satisfy contract type and state invariants | None (required) |
+| `itemSelector` | `Func<TRow, T>` | Maps row projection to item `T`. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `windowCountSelector` | `Func<TRow, long>` | Extracts `COUNT(*) OVER()` total count from the first row. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `fallbackCountSql` | `string?` | Optional scalar `COUNT(*)` executed only when `Page > 1` returns 0 rows. | Optional; may be `null` | `null` |
+| `param` | `object?` | User query parameters (must not collide with `__Pagination_Skip__`, `__Pagination_PageSize__`, `__Pagination_Limit__`). | User query parameters (must not collide with `__Pagination_Skip__`, `__Pagination_PageSize__`, `__Pagination_Limit__`) | `null` |
+| `transaction` | `IDbTransaction?` | Optional transaction. | Optional; may be `null` | `null` |
+| `commandTimeout` | `int?` | Optional timeout in seconds. | Optional; may be `null` | `null` |
+| `commandType` | `CommandType?` | Optional command type. | Optional; may be `null` | `null` |
+| `maxPageSize` | `int?` | Page size cap (default `1000`). | Optional; may be `null` | `1000` |
+| `factory` | `IPagedListFactory?` | Optional paged list factory. | Optional; may be `null` | `null` |
+| `cancellationToken` | `CancellationToken` | Cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
 
-## `PaginationMetrics` (class)
-**Namespace:** `EricksonLopez.Pagination`
+### 3. Returns
+`Task<IPagedList<T>>` with exact total count when rows exist or `fallbackCountSql` is supplied, or `TotalCount == null` on empty out-of-range pages without fallback.
 
-Provides OpenTelemetry-compatible metrics instruments for the library.
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` / `ArgumentException` for null arguments or invalid SQL.
+- Throws `InvalidOperationException` if `param` declares reserved `__Pagination_*` keys.
 
-### Public Fields & Methods
-- `const string MeterName`: "EricksonLopez.Pagination"
-- `static readonly Meter Meter`: OpenTelemetry Meter instance
-- `static readonly Counter<long> QueriesTotal`
-- `static readonly Histogram<int> PageSize`
-- `static readonly Histogram<int> PageDepth`
-- `static readonly Counter<long> CursorErrors`
-- `static void RecordCursorError(string errorType)`
-- `static void RecordOffsetQuery(int page, int pageSize)`
-- `static void RecordKeysetQuery(int pageSize)`
+### 5. Remarks
+Prevents the classic `COUNT(*) OVER()` trap where requesting an empty page (`Page > 1`) falsely reports `TotalCount = 0`.
 
----
-
-## `PaginationDiagnostics` (class)
-**Namespace:** `EricksonLopez.Pagination`
-
-Provides global static access to diagnostics (Logging and Metrics) for non-DI extension method contexts.
-
-### Public Properties & Methods
-- `static ILoggerFactory? LoggerFactory { get; set; }`
-- `static IMeterFactory? MeterFactory { get; set; }`
-- `static Counter<long> LegacyCursorCounter { get; }`
-- `static ILogger<T>? CreateLogger<T>()`
-
----
-
-## `PaginationETagOptions` (class)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
-
-Configuration options for ETag generation in `ApplyETagHeaders`, `ToPagedResult`, and `ToCursorPagedResult`.
-
-### Public Properties
-
-#### `CustomETagFactory`
-
-**Signature:**
+### 6. Basic Example
 ```csharp
-public Func<object, string>? CustomETagFactory { get; init; }
+using System.Data;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Dapper;
+
+public static Task<IPagedList<Row>> FetchAsync(IDbConnection conn, PaginationParameters p)
+    => conn.ToPagedListWithWindowCountAsync<Row, Row>(
+        "SELECT Id, Name, COUNT(*) OVER() AS Total FROM Products ORDER BY Id LIMIT @__Pagination_Limit__ OFFSET @__Pagination_Skip__",
+        p,
+        static r => r,
+        static r => r.Total,
+        fallbackCountSql: "SELECT COUNT(*) FROM Products");
+
+public sealed record Row(int Id, string Name, long Total);
 ```
 
-**Return:** `string` — the raw ETag value (will be quoted per RFC 7232 automatically)
-
-**Observaciones:**
-When `null` (default), the ETag is computed by serializing the response with `JsonSerializer`. When non-null, the factory delegate is invoked with the boxed response object (`PagedResponse<T>` or `CursorPagedResponse<T>`) and must return a deterministic string.
-
-Use `CustomETagFactory` in the following scenarios:
-- **Native AOT / Trimming**: `JsonSerializer` requires reflection metadata that may not be available.
-- **Performance**: Computing a hash of IDs is cheaper than serializing the entire response.
-- **Custom schemas**: When the ETag should reflect a database row version or `UpdatedAt` timestamp.
-
-**Example — AOT-safe ID-based ETag:**
+### 7. Advanced Example
 ```csharp
-var etagOptions = new PaginationETagOptions
+using System.Data;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Dapper;
+
+public static Task<IPagedList<ItemDto>> FetchProjectedAsync(IDbConnection conn, PaginationParameters p, CancellationToken ct)
+    => conn.ToPagedListWithWindowCountAsync<ItemDto, Row>(
+        "SELECT Id, Name, COUNT(*) OVER() AS Total FROM Products WHERE Category = @Cat ORDER BY Id LIMIT @__Pagination_Limit__ OFFSET @__Pagination_Skip__",
+        p,
+        static r => new ItemDto(r.Id, r.Name),
+        static r => r.Total,
+        fallbackCountSql: "SELECT COUNT(*) FROM Products WHERE Category = @Cat",
+        param: new { Cat = "Cloud" },
+        cancellationToken: ct);
+
+public sealed record Row(int Id, string Name, long Total);
+public sealed record ItemDto(int Id, string Name);
+```
+
+### 8. Best Practices
+- Always pass `fallbackCountSql` when callers expect non-null `TotalCount` even if they request a page past the end.
+
+### 9. Performance Profile
+Single database round-trip for 99.9% of queries; fallback scalar query runs only on empty `Page > 1` requests.
+
+### 10. Common Errors
+- Using `@__Pagination_Limit__` in your custom `param` object throws `InvalidOperationException`.
+
+### 11. When to Use
+Use for Dapper offset grids needing exact total counts in one query.
+
+### 12. When NOT to Use
+Do not use when exact total count is unneeded; use `ToPagedListAsync(..., countTotal: false)` or `DapperKeysetBuilder<T>`.
+
+---
+
+## `EricksonLopez.Pagination.Cosmos.CosmosPaginationExtensions.ToCursorPagedListAsync`
+
+### 1. Signature
+```csharp
+public static Task<ICursorPagedList<T>> ToCursorPagedListAsync<T>(
+    this Container container,
+    QueryDefinition queryDefinition,
+    CursorPaginationParameters parameters,
+    ICursorEncoder? cursorEncoder,
+    int? maxPageSize = null,
+    CancellationToken cancellationToken = default)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `container` | `Container` | Azure Cosmos DB `Container` instance. | Must satisfy contract type and state invariants | None (required) |
+| `queryDefinition` | `QueryDefinition` | Cosmos SQL `QueryDefinition`. | Must satisfy contract type and state invariants | None (required) |
+| `parameters` | `CursorPaginationParameters` | Forward-only (`First`/`After`) cursor parameters. | Must satisfy contract type and state invariants | None (required) |
+| `cursorEncoder` | `ICursorEncoder?` | Signed cursor encoder (overloads also accept omitted encoder or `IServiceProvider`). | Optional; may be `null` | None (required) |
+| `maxPageSize` | `int?` | Optional maximum item count (`>= 1`). | Optional maximum item count (`>= 1`) | `null` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
+
+### 3. Returns
+`Task<ICursorPagedList<T>>` wrapping page items and signed/compressed `EndCursor`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `container` or `queryDefinition` is `null`.
+- Throws `ArgumentOutOfRangeException` if `maxPageSize < 1`.
+- Throws `NotSupportedException` if `Last` or `Before` is specified (Cosmos continuation tokens are forward-only).
+- Throws `InvalidPaginationCursorException` if chunked/compressed cursor tokens fail sequence or HMAC validation.
+
+### 5. Remarks
+Automatically drains empty cross-partition continuation responses until items appear, and applies Brotli compression (`$CMP1$:`) and chunking (`$CHK1$:`) for oversized Cosmos continuation tokens.
+
+### 6. Basic Example
+```csharp
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Cosmos;
+using Microsoft.Azure.Cosmos;
+
+public static Task<ICursorPagedList<OrderDoc>> QueryAsync(Container container, CursorPaginationParameters cursor, ICursorEncoder encoder, CancellationToken ct)
+    => container.ToCursorPagedListAsync<OrderDoc>(new QueryDefinition("SELECT * FROM c"), cursor, encoder, maxPageSize: 50, cancellationToken: ct);
+
+public sealed class OrderDoc { public string Id { get; set; } = ""; }
+```
+
+### 7. Advanced Example
+```csharp
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Cosmos;
+using Microsoft.Azure.Cosmos;
+
+public static Task<ICursorPagedList<OrderDoc>> QueryWithDiAsync(Container container, IServiceProvider sp, CursorPaginationParameters cursor, CancellationToken ct)
 {
-    CustomETagFactory = obj =>
+    var query = new QueryDefinition("SELECT * FROM c WHERE c.tenantId = @t").WithParameter("@t", "tenant-alpha");
+    return container.ToCursorPagedListAsync<OrderDoc>(query, cursor, sp, maxPageSize: 100, cancellationToken: ct);
+}
+
+public sealed class OrderDoc { public string Id { get; set; } = ""; }
+```
+
+### 8. Best Practices
+- Pass an explicit `ICursorEncoder` or `IServiceProvider` rather than mutating `CosmosPaginationExtensions.DefaultEncoder`.
+
+### 9. Performance Profile
+Drains cross-partition Cosmos feed pages with bounded `MaxItemCount`; Brotli-compresses tokens only when exceeding 8,192 chars.
+
+### 10. Common Errors
+- Passing `Last` or `Before` throws `NotSupportedException`.
+
+### 11. When to Use
+Use for Azure Cosmos DB SQL API forward continuation pagination.
+
+### 12. When NOT to Use
+Do not use if backward navigation (`Last`/`Before`) is required; store an indexed relational/Mongo keyset or invert sort order.
+
+---
+
+## `EricksonLopez.Pagination.LinqToDB.QueryableLinqToDBExtensions.ToPagedListWithoutCountAsync`
+
+### 1. Signature
+```csharp
+public static Task<IPagedList<T>> ToPagedListWithoutCountAsync<T>(
+    this IQueryable<T> source,
+    PaginationParameters parameters,
+    int? maxPageSize = null,
+    IPaginationOptions? options = null,
+    CancellationToken cancellationToken = default)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `source` | `IQueryable<T>` | Ordered LinqToDB `IQueryable<T>`. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `parameters` | `PaginationParameters` | Offset page parameters. | Must satisfy contract type and state invariants | None (required) |
+| `maxPageSize` | `int?` | Optional maximum page size cap. | Optional maximum page size cap | `null` |
+| `options` | `IPaginationOptions?` | Optional pagination options. | Optional; may be `null` | `null` |
+| `cancellationToken` | `CancellationToken` | Cooperative cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
+
+### 3. Returns
+`Task<IPagedList<T>>` with `TotalCount == null` and `HasNextPage` computed via `PageSize + 1` lookahead.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentOutOfRangeException` if `(Page - 1) * EffectivePageSize > int.MaxValue` (`BC-011`).
+
+### 5. Remarks
+Pair with `QueryableLinqToDBExtensions.Keyset(...)`, `QueryableCursorProjectionExtensions.ToCursorPagedListAsync`, and `KeysetStreamingLinqToDBExtensions.AsKeysetStreamAsync` for full LinqToDB coverage.
+
+### 6. Basic Example
+```csharp
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.LinqToDB;
+
+public static Task<IPagedList<Row>> FetchAsync(IQueryable<Row> table, PaginationParameters p, CancellationToken ct)
+    => table.OrderBy(x => x.Id).ToPagedListWithoutCountAsync(p, cancellationToken: ct);
+
+public sealed class Row { public int Id { get; set; } }
+```
+
+### 7. Advanced Example
+```csharp
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.LinqToDB;
+
+public static Task<IPagedList<string>> FetchNamesAsync(IQueryable<Row> table, PaginationParameters p, CancellationToken ct)
+    => table.OrderBy(x => x.Id).ToPagedListWithoutCountAsync(x => x.Name, p, maxPageSize: 50, cancellationToken: ct);
+
+public sealed class Row { public int Id { get; set; } public string Name { get; set; } = ""; }
+```
+
+### 8. Best Practices
+- Prefer `Keyset(...)` over offset queries on LinqToDB tables > 100k rows.
+
+### 9. Performance Profile
+Single SQL round-trip (`PageSize + 1` rows); eliminates `COUNT(*)`.
+
+### 10. Common Errors
+- Calling `ToPagedListAsync` on a non-LinqToDB `EnumerableQuery` fails because LinqToDB async extensions require a LinqToDB `DataConnection` provider.
+
+### 11. When to Use
+Use in LinqToDB-backed services needing fast count-less offset navigation.
+
+### 12. When NOT to Use
+Do not use when `TotalCount` or `TotalPages` is required by the UI; pass `countTotal: true` to `ToPagedListAsync`.
+
+---
+
+## `EricksonLopez.Pagination.MongoDB.FindFluentPaginationExtensions.ToCursorPagedListAsync`
+
+### 1. Signature
+```csharp
+public static Task<ICursorPagedList<TDocument>> ToCursorPagedListAsync<TDocument, TKey>(
+    this IFindFluent<TDocument, TDocument> find,
+    Expression<Func<TDocument, TKey>> keySelector,
+    CursorPaginationParameters parameters,
+    EricksonLopez.Pagination.Abstractions.SortDirection direction = EricksonLopez.Pagination.Abstractions.SortDirection.Ascending,
+    int defaultPageSize = 10,
+    int? maxPageSize = null,
+    ICursorEncoder? cursorEncoder = null,
+    ICursorPagedListFactory? factory = null,
+    ICursorDecoderRegistry? decoderRegistry = null,
+    CancellationToken cancellationToken = default)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `find` | `IFindFluent<TDocument, TDocument>` | MongoDB fluent find handle. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `keySelector` | `Expression<Func<TDocument, TKey>>` | Unique indexed cursor field selector. | Must satisfy contract type and state invariants | None (required) |
+| `parameters` | `CursorPaginationParameters` | Forward or backward cursor parameters. | Must satisfy contract type and state invariants | None (required) |
+| `direction` | `SortDirection` | `Ascending` or `Descending`. | Must satisfy contract type and state invariants | `EricksonLopez.Pagination.Abstractions.SortDirection.Ascending` |
+| `defaultPageSize` | `int` | Default page size (`>= 1`). | Default page size (`>= 1`) | `10` |
+| `maxPageSize` | `int?` | Maximum page size cap (`>= 1`). | Maximum page size cap (`>= 1`) | `null` |
+| `cursorEncoder` | `ICursorEncoder?` | Signed cursor encoder. | Optional; may be `null` | `null` |
+| `factory` | `ICursorPagedListFactory?` | Optional list factory. | Optional; may be `null` | `null` |
+| `decoderRegistry` | `ICursorDecoderRegistry?` | Optional decoder registry (defaults to `DefaultMongoCursorDecoderRegistry.Instance`). | Optional; may be `null` | `null` |
+| `cancellationToken` | `CancellationToken` | Cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
+
+### 3. Returns
+`Task<ICursorPagedList<TDocument>>` with signed `StartCursor` and `EndCursor`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `find` or `keySelector` is `null`.
+- Throws `ArgumentOutOfRangeException` if `maxPageSize < 1`.
+
+### 5. Remarks
+MongoDB BSON truncates `DateTime`/`DateTimeOffset` to millisecond precision; avoid relying on sub-millisecond ticks as unique cursor tie-breakers. See also `MongoObjectIdPaginationExtensions` and `MongoCursorPaginationExtensions.Keyset`.
+
+### 6. Basic Example
+```csharp
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.MongoDB;
+using MongoDB.Driver;
+
+public static Task<ICursorPagedList<Doc>> PageAsync(IFindFluent<Doc, Doc> find, CursorPaginationParameters c, ICursorEncoder encoder, CancellationToken ct)
+    => find.ToCursorPagedListAsync(d => d.Seq, c, cursorEncoder: encoder, cancellationToken: ct);
+
+public sealed class Doc { public long Seq { get; set; } }
+```
+
+### 7. Advanced Example
+```csharp
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.MongoDB;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
+public static Task<ICursorPagedList<OidDoc>> PageByObjectIdAsync(IMongoCollection<OidDoc> col, CursorPaginationParameters c, ICursorEncoder encoder, CancellationToken ct)
+    => col.ToCursorPagedListAsync(Builders<OidDoc>.Filter.Empty, d => d.Id, c, cursorEncoder: encoder, cancellationToken: ct);
+
+public sealed class OidDoc { public ObjectId Id { get; set; } }
+```
+
+### 8. Best Practices
+- Use `ObjectId` or an indexed monotonic `long` sequence as the cursor key.
+
+### 9. Performance Profile
+Executes single MongoDB `.Sort().Limit(pageSize + 1)` index scan.
+
+### 10. Common Errors
+- Using `MongoCursorPaginationExtensions.ToCursorPagedListAsync` on a non-Mongo `IQueryable<T>` throws `InvalidOperationException`.
+
+### 11. When to Use
+Use for MongoDB driver fluent queries and `ObjectId` cursor feeds.
+
+### 12. When NOT to Use
+Do not use in Native AOT trimmed deployments unless reflection-free decoder registries are verified (`[RequiresUnreferencedCode]`).
+
+---
+
+## `EricksonLopez.Pagination.Elasticsearch.ElasticsearchCursorPaginationExtensions.ApplyCursorPaginationAsync`
+
+### 1. Signature
+```csharp
+public static ValueTask<SearchRequestDescriptor<T>> ApplyCursorPaginationAsync<T>(
+    this SearchRequestDescriptor<T> descriptor,
+    CursorPaginationParameters parameters,
+    ICursorEncoder? encoder = null,
+    string? pitId = null,
+    Duration? keepAlive = null,
+    CancellationToken cancellationToken = default)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `descriptor` | `SearchRequestDescriptor<T>` | Elasticsearch 8.x search request descriptor. | Must satisfy contract type and state invariants | None (required) |
+| `parameters` | `CursorPaginationParameters` | Cursor parameters (`After`/`Before`, `First`/`Last`). | Must satisfy contract type and state invariants | None (required) |
+| `encoder` | `ICursorEncoder?` | Signed cursor encoder (`FV2`/`FV2P` typed payload). | Optional; may be `null` | `null` |
+| `pitId` | `string?` | Optional Point-in-Time ID (overrides embedded PIT when supplied). | Optional; may be `null` | `null` |
+| `keepAlive` | `Duration?` | Optional PIT keep-alive window (e.g. `"5m"`). | Optional; may be `null` | `null` |
+| `cancellationToken` | `CancellationToken` | Cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
+
+### 3. Returns
+`ValueTask<SearchRequestDescriptor<T>>` configured with `Size(pageSize + 1)`, `SearchAfter(...)`, and `Pit(...)`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `descriptor` is `null`.
+- Throws `InvalidPaginationCursorException` on tampered or legacy untagged cursors (`acceptLegacyCursors: false` by default).
+
+### 5. Remarks
+Pair with `CreateShardDocTieBreaker`, `ToCursorPagedList`, `TryGetExactTotalHits`, and `IsTotalCountApproximate`.
+
+### 6. Basic Example
+```csharp
+using System.Threading;
+using System.Threading.Tasks;
+using Elastic.Clients.Elasticsearch;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Elasticsearch;
+
+public static ValueTask<SearchRequestDescriptor<Item>> PrepareAsync(
+    SearchRequestDescriptor<Item> descriptor,
+    CursorPaginationParameters cursor,
+    ICursorEncoder encoder,
+    CancellationToken ct)
+    => descriptor.ApplyCursorPaginationAsync(cursor, encoder, cancellationToken: ct);
+
+public sealed class Item { public int Id { get; set; } }
+```
+
+### 7. Advanced Example
+```csharp
+using System.Threading;
+using System.Threading.Tasks;
+using Elastic.Clients.Elasticsearch;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Elasticsearch;
+
+public static async Task<ICursorPagedList<Item>> ExecuteSearchAsync(
+    ElasticsearchClient client,
+    CursorPaginationParameters cursor,
+    ICursorEncoder encoder,
+    string pitId,
+    CancellationToken ct)
+{
+    var req = new SearchRequestDescriptor<Item>();
+    await req.ApplyCursorPaginationAsync(cursor, encoder, pitId: pitId, keepAlive: "5m", cancellationToken: ct);
+    req.Sort(ElasticsearchCursorPaginationExtensions.CreateShardDocTieBreaker(cursor));
+    SearchResponse<Item> response = await client.SearchAsync<Item>(_ => req, ct);
+    return response.ToCursorPagedList(cursor, encoder);
+}
+
+public sealed class Item { public int Id { get; set; } }
+```
+
+### 8. Best Practices
+- Always append `CreateShardDocTieBreaker(cursor)` when using Point-in-Time `search_after`.
+
+### 9. Performance Profile
+$O(1)$ cursor decode with exact `FieldValue` type fidelity (`long`, `double`, `bool`, `string`, `null`).
+
+### 10. Common Errors
+- Treating `HitsMetadata.Total` as exact when `IsTotalCountApproximate()` is `true` (`TotalHitsRelation.Gte`).
+
+### 11. When to Use
+Use for deep pagination beyond Elasticsearch's 10,000 `from+size` window.
+
+### 12. When NOT to Use
+Do not use for shallow search pages where simple `From`/`Size` suffices without PIT overhead.
+
+---
+
+## `EricksonLopez.Pagination.Redis.RedisCursorReplayStore.TryAcquireNonceAsync`
+
+### 1. Signature
+```csharp
+public Task<bool> TryAcquireNonceAsync(string nonce, TimeSpan timeToLive, CancellationToken cancellationToken = default)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `nonce` | `string` | Unique cursor nonce extracted from the binary v3 cursor frame. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `timeToLive` | `TimeSpan` | Expiration window matching cursor TTL. | Must satisfy method domain range / non-empty invariants | None (required) |
+| `cancellationToken` | `CancellationToken` | Cancellation token. | Cooperative cancellation token; checked before I/O or async waits | `default` (`CancellationToken.None`) |
+
+### 3. Returns
+`Task<bool>` — `true` if the nonce was atomically claimed via Redis `SET NX`; `false` if already consumed (replay detected).
+
+### 4. Exceptions & Failure Contracts
+- Fails closed by default (`RedisCursorReplayStoreOptions.AllowFailOpenOnConnectionError = false`), propagating Redis connection errors unless explicitly configured to fail open.
+
+### 5. Remarks
+Register via `services.AddPaginationRedisReplayStore(connection, o => o.KeyPrefix = "app:cursor:")`. OpenTelemetry `ReplayMeter` (`"EricksonLopez.Pagination.Redis"`) emits meter version `"1.0.0"` (preserved ABI constant).
+
+### 6. Basic Example
+```csharp
+using System;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Redis;
+using StackExchange.Redis;
+
+public static Task<bool> ClaimAsync(IConnectionMultiplexer mux, string nonce)
+{
+    var store = new RedisCursorReplayStore(mux);
+    return store.TryAcquireNonceAsync(nonce, TimeSpan.FromMinutes(10));
+}
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Pagination.Redis;
+using Microsoft.Extensions.DependencyInjection;
+
+public static void RegisterRedisReplay(IServiceCollection services)
+{
+    services.AddPaginationRedisReplayStore(options =>
     {
-        if (obj is PagedResponse<Product> r && r.Items.Count > 0)
-            return $"{r.Page}:{r.PageSize}:{r.Items[0].Id}-{r.Items[^1].Id}";
-        return "empty";
-    }
-};
-
-bool notModified = pagedResponse.ApplyETagHeaders(
-    httpContext,
-    maxAge: TimeSpan.FromMinutes(5),
-    etagOptions: etagOptions);
+        options.KeyPrefix = "prod:pagination:nonce:";
+        options.DatabaseIndex = 2;
+        options.AllowFailOpenOnConnectionError = false;
+    });
+}
 ```
 
-**When NOT to use:**
-- When `JsonSerializer` is available and performance is not a concern — the default strategy is simpler and fully correct.
-- Avoid returning non-deterministic values (e.g., `DateTime.UtcNow.Ticks`) as the ETag value — this disables caching effectiveness.
+### 8. Best Practices
+- Keep `AllowFailOpenOnConnectionError = false` on security-sensitive endpoints.
+
+### 9. Performance Profile
+Single atomic Redis `SET NX PX` network command (~0.2–1 ms intra-cluster).
+
+### 10. Common Errors
+- Using `InMemoryCursorReplayStore` in multi-pod Kubernetes clusters instead of `RedisCursorReplayStore`.
+
+### 11. When to Use
+Use in multi-instance/clustered deployments enforcing single-use anti-replay cursor tokens.
+
+### 12. When NOT to Use
+Do not use for single-process apps or local tests where `InMemoryCursorReplayStore` suffices.
 
 ---
 
-## `AddPaginationValidation` (extension method)
-**Namespace:** `EricksonLopez.Pagination.AspNetCore`
+## `EricksonLopez.Pagination.Relay.RelayPaginationExtensions.ToRelayConnection`
 
-Registers the `PaginationEndpointFilter` that validates `pageSize` against `PaginationCoreOptions.MaxPageSize`, returning HTTP 400 if the limit is exceeded.
-
-### Overloads
-
-#### Overload A — Individual Endpoint
-
-**Signature:**
+### 1. Signature
 ```csharp
-public static RouteHandlerBuilder AddPaginationValidation(this RouteHandlerBuilder builder)
+public static Connection<T> ToRelayConnection<T>(
+    this ICursorPagedList<T> list,
+    Func<T, string> cursorSelector,
+    ICursorEncoder cursorEncoder)
 ```
 
-**Parameters:**
-- `this RouteHandlerBuilder builder` — the builder returned by `MapGet/MapPost/...`
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `list` | `ICursorPagedList<T>` | Cursor-paginated (or `IPagedList<T>` overload) source list. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `cursorSelector` | `Func<T, string>` | Extracts the raw per-item cursor value. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `cursorEncoder` | `ICursorEncoder` | Signs every `Edge<T>.Cursor` (`BC-019`). | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
 
-**Return:** `RouteHandlerBuilder` (for chaining)
+### 3. Returns
+`Connection<T>` containing `Edges` (`Edge<T>` with `Node` + `Cursor`), `PageInfo`, and `TotalCount` (when `list` implements `ICountedCursorPagedList` / `ICountedPagedList`).
 
-**Example:**
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `list`, `cursorSelector`, or `cursorEncoder` is `null`.
+
+### 5. Remarks
+Six overloads cover `ICursorPagedList<T>`, `IPagedList<T>`, node projection `Func<TSource, TNode>`, and optional `ICursorEncoder` signing.
+
+### 6. Basic Example
 ```csharp
-app.MapGet("/api/products", handler)
-   .AddPaginationValidation();
+using System.Globalization;
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Relay;
+
+var page = CursorPagedList<int>.Create([1, 2], "s", "e", false, true);
+Connection<int> conn = page.ToRelayConnection(id => id.ToString(CultureInfo.InvariantCulture));
 ```
 
----
-
-#### Overload B — RouteGroupBuilder (Group-Level)
-
-**Signature:**
+### 7. Advanced Example
 ```csharp
-public static RouteGroupBuilder AddPaginationValidation(this RouteGroupBuilder group)
+using System.Globalization;
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Relay;
+
+public static Connection<string> BuildSigned(ICursorPagedList<int> page, ICursorEncoder encoder)
+    => page.ToRelayConnection(
+        nodeSelector: id => $"Node-{id}",
+        cursorSelector: id => id.ToString(CultureInfo.InvariantCulture),
+        cursorEncoder: encoder);
 ```
 
-**Parameters:**
-- `this RouteGroupBuilder group` — the builder returned by `app.MapGroup(...)`
+### 8. Best Practices
+- Always prefer the `ICursorEncoder`-accepting overloads when exposing Relay edge cursors to untrusted clients.
 
-**Return:** `RouteGroupBuilder` (for chaining)
+### 9. Performance Profile
+$O(K)$ over page size $K$ items; Native AOT compatible (`IsAotCompatible=true`).
 
-**Observaciones:**
-When applied to a `RouteGroupBuilder`, all endpoints registered on that group inherit the `PaginationEndpointFilter`. This is the recommended approach for functional areas (export, admin, reporting) where every endpoint must enforce the same page size limit.
+### 10. Common Errors
+- Using the 2-argument overload over public APIs exposes unsigned raw cursor values.
 
-**Example:**
+### 11. When to Use
+Use for GraphQL Relay Cursor Connections schemas (HotChocolate, GraphQL.NET, or REST Relay endpoints).
+
+### 12. When NOT to Use
+Do not use for standard REST offset pagination; use `PagedResponse<T>`.
+
+---
+
+## `EricksonLopez.Pagination.Result.PaginationResultExtensions.ExecuteResultAsync`
+
+### 1. Signature
 ```csharp
-var exportGroup = app.MapGroup("/api/export")
-    .AddPaginationValidation();  // <- all endpoints below are protected
-
-exportGroup.MapGet("/products", handler1);
-exportGroup.MapGet("/summary", handler2);
+public static Task<Result<TList>> ExecuteResultAsync<TList>(Func<Task<TList>> paginationQuery)
 ```
 
-**When to use Overload A vs. Overload B:**
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `paginationQuery` | `Func<Task<TList>>` | Asynchronous delegate executing a pagination query. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
 
-| Use Case | Recommended |
-|----------|------------|
-| Single endpoint requiring protection | Overload A |
-| Entire functional area (export, admin) | Overload B |
-| Mix: group baseline + per-endpoint override | Both |
+### 3. Returns
+`Task<Result<TList>>` returning `Result.Success(list)` or `Result.Failure` wrapping `PaginationErrors.InvalidCursor`, `PaginationErrors.ExpiredCursor`, or `PaginationErrors.ReplayedCursor`.
 
-**When NOT to use:**
-- Do not apply both to the same endpoint — the filter will execute twice and the second check is redundant.
-- Do not use for public read endpoints that intentionally expose large page sizes (e.g., internal data-export APIs with authentication bypass).
+### 4. Exceptions & Failure Contracts
+- Catches `InvalidPaginationCursorException`, `ExpiredPaginationCursorException`, and `ReplayedPaginationCursorException` and converts them to structured `Error` values; unexpected infrastructure exceptions propagate normally.
 
----
+### 5. Remarks
+Designed for Clean Architecture CQRS handlers following functional Railway-Oriented Programming.
 
-## `EricksonLopez.Pagination.Elasticsearch` — API Reference
+### 6. Basic Example
+```csharp
+using System.Threading.Tasks;
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Result;
+using EricksonLopez.Result;
 
-**Namespace:** `EricksonLopez.Pagination.Elasticsearch`
+Task<Result<IPagedList<int>>> res = PaginationResultExtensions.ExecuteResultAsync(
+    () => Task.FromResult<IPagedList<int>>(PagedList<int>.WithCount([1, 2], PaginationParameters.Default, 2)));
+```
 
-### `ElasticsearchCursorHelper` (static class)
+### 7. Advanced Example
+```csharp
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Result;
+using EricksonLopez.Result;
 
-Utilities for managing Elasticsearch `search_after` cursor values.
+public static async Task<string> FormatOutcomeAsync(Func<Task<ICursorPagedList<int>>> query)
+{
+    Result<ICursorPagedList<int>> result = await PaginationResultExtensions.ExecuteResultAsync(query);
+    return result.IsSuccess ? $"Items={result.Value.Count}" : $"Error={result.Error.Code}";
+}
+```
 
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `EncodeSort` | `static string? EncodeSort(IReadOnlyCollection<FieldValue>? sortFields, ICursorEncoder? encoder = null)` | Encodes Elasticsearch sort field values into an opaque cursor string. |
-| `DecodeSort` | `static FieldValue[]? DecodeSort(string? cursor, ICursorEncoder? encoder = null)` | Decodes a cursor string back into Elasticsearch `FieldValue` array for `search_after`. |
+### 8. Best Practices
+- Map `PaginationErrors.ExpiredCursor` and `PaginationErrors.ReplayedCursor` to HTTP `410` / `409` at your presentation boundary.
 
-### `ElasticsearchCursorPaginationExtensions` (static class)
+### 9. Performance Profile
+Zero extra allocation on the success path beyond `Task<Result<TList>>`.
 
-Extension methods for Elasticsearch `SearchRequestDescriptor<T>`.
+### 10. Common Errors
+- Ambiguous `PaginationResultExtensions` name when importing both `AspNetCore` and `Result` namespaces; qualify the namespace explicitly.
 
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `ApplyCursorPagination<T>` | `static SearchRequestDescriptor<T> ApplyCursorPagination<T>(this SearchRequestDescriptor<T> descriptor, CursorPaginationParameters parameters, ICursorEncoder? encoder = null)` | Applies `search_after` + `size` to the search request from decoded cursor parameters. |
-| `ToCursorPagedList<T>` | `static CursorPagedList<T> ToCursorPagedList<T>(SearchResponse<T> response, int pageSize, ICursorEncoder? encoder = null)` | Converts an Elasticsearch `SearchResponse<T>` to a `CursorPagedList<T>`. |
+### 11. When to Use
+Use in Application/Domain CQRS handlers returning `EricksonLopez.Result.Result<T>`.
 
----
-
-## `EricksonLopez.Pagination.Redis` — API Reference
-
-**Namespace:** `EricksonLopez.Pagination.Redis`
-
-### `RedisCursorReplayStore` (class)
-
-Distributed implementation of `ICursorReplayStore` using Redis SETNX for atomic nonce registration.
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `TryAcquireNonce` | `bool TryAcquireNonce(string nonce, TimeSpan timeToLive)` | Synchronously attempts to register a cursor nonce. Returns `false` if the nonce was already used. |
-| `TryAcquireNonceAsync` | `Task<bool> TryAcquireNonceAsync(string nonce, TimeSpan timeToLive, CancellationToken cancellationToken = default)` | Asynchronously attempts to register a cursor nonce. Returns `false` if already used. |
-
-### `RedisCursorReplayStoreOptions` (class)
-
-Configuration options for `RedisCursorReplayStore`.
-
-| Property | Type | Default | Description |
-|----------|------|---------|-------------|
-| `KeyPrefix` | `string` | `"pagination:replay:"` | Redis key prefix for all nonce entries. |
-| `DatabaseIndex` | `int?` | `null` | Optional Redis database index. |
-
-### `RedisPaginationServiceCollectionExtensions` (static class)
-
-| Method | Description |
-|--------|-------------|
-| `AddPaginationRedisReplayStore(IConnectionMultiplexer)` | Registers `RedisCursorReplayStore` using an existing `IConnectionMultiplexer`. |
-| `AddPaginationRedisReplayStore(string connectionString, Action<RedisCursorReplayStoreOptions>?)` | Registers and configures `RedisCursorReplayStore` using a connection string. |
+### 12. When NOT to Use
+Do not use if `PaginationExceptionHandler` in ASP.NET Core already handles cursor exceptions globally for your Minimal APIs.
 
 ---
 
-## `EricksonLopez.Pagination.Relay` — API Reference
+## `EricksonLopez.Pagination.AspNetCore.PaginationServiceCollectionExtensions.AddPagination`
 
-**Namespace:** `EricksonLopez.Pagination.Relay`
+### 1. Signature
+```csharp
+public static IServiceCollection AddPagination(
+    this IServiceCollection services,
+    Action<PaginationCoreOptions>? configure = null,
+    Action<PaginationAspNetCoreOptions>? configureAspNetCore = null)
+```
 
-### `Connection<TNode>` (class)
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `services` | `IServiceCollection` | Target DI container. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `configure` | `Action<PaginationCoreOptions>?` | Configures page size limits, cursor encoder, anti-DoS filter limits, and tenant provider. | Optional; may be `null` | `null` |
+| `configureAspNetCore` | `Action<PaginationAspNetCoreOptions>?` | Configures MVC model binder insert index and `ClampPageSizeToMax` (default `false`). | Optional; may be `null` | `null` |
 
-GraphQL Relay Connections specification container.
+### 3. Returns
+The updated `IServiceCollection`.
 
-| Member | Type | Description |
-|--------|------|-------------|
-| `Edges` | `IReadOnlyList<Edge<TNode>>` | The paginated list of edge containers. |
-| `PageInfo` | `PageInfo` | Relay pagination metadata. |
-| `TotalCount` | `long?` | Optional total item count. |
+### 4. Exceptions & Failure Contracts
+- Hosted startup validation throws `InvalidOperationException` in `Production` (`BC-016`) if `HmacCursorEncoder.DevelopmentDefault` remains active without `AllowDevelopmentDefaultInProduction = true`.
 
-### `Edge<TNode>` (class)
+### 5. Remarks
+Registers `PaginationCoreOptions`, `PaginationAspNetCoreOptions`, `ICursorEncoder`, `IPagedListFactory`, `ICursorPagedListFactory`, `PaginationParametersModelBinderProvider`, and `PaginationStartupSecurityWarning`.
 
-| Member | Type | Description |
-|--------|------|-------------|
-| `Node` | `TNode` | The wrapped item. |
-| `Cursor` | `string` | Opaque cursor identifying this item's position. |
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.AspNetCore;
+using Microsoft.Extensions.DependencyInjection;
 
-### `PageInfo` (class)
+var services = new ServiceCollection();
+services.AddPagination();
+```
 
-| Member | Type | Description |
-|--------|------|-------------|
-| `HasNextPage` | `bool` | Whether more items exist after the current page. |
-| `HasPreviousPage` | `bool` | Whether more items exist before the current page. |
-| `StartCursor` | `string?` | Cursor of the first item in the current page. |
-| `EndCursor` | `string?` | Cursor of the last item in the current page. |
+### 7. Advanced Example
+```csharp
+using System;
+using System.Security.Cryptography;
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.AspNetCore;
+using Microsoft.Extensions.DependencyInjection;
 
-### `RelayPaginationExtensions` (static class)
+var services = new ServiceCollection();
+services.AddPagination(
+    configure: o =>
+    {
+        o.DefaultPageSize = 20;
+        o.MaxPageSize = 100;
+        o.Cursor.Encoder = new HmacCursorEncoder(RandomNumberGenerator.GetBytes(32), timeToLive: TimeSpan.FromMinutes(30));
+    },
+    configureAspNetCore: asp => asp.ClampPageSizeToMax = false);
+```
 
-| Method | Description |
-|--------|-------------|
-| `ToRelayConnection<T>(this ICursorPagedList<T>, Func<T, string>)` | Converts an `ICursorPagedList<T>` to a Relay `Connection<T>`, applying a cursor selector per item. |
-| `ToRelayConnection<TSource, TNode>(this ICursorPagedList<TSource>, Func<TSource, TNode>, Func<TSource, string>)` | Projects source items to a different node type while building the Relay connection. |
-| `ToRelayConnection<T>(this ICursorPagedList<T>, ICursorEncoder)` | Converts to Relay connection using the provided `ICursorEncoder` for cursor formatting. |
+### 8. Best Practices
+- Always configure a strong `HmacCursorEncoder` key in `configure` before deploying to Production.
 
----
+### 9. Performance Profile
+One-time DI registration at startup; singleton/scoped resolution per request.
 
-## `EricksonLopez.Pagination.LinqToDB` — API Reference
+### 10. Common Errors
+- Omitting a production secret key causes startup failure in `ASPNETCORE_ENVIRONMENT=Production` (`BC-016`).
 
-**Namespace:** `EricksonLopez.Pagination.LinqToDB`
+### 11. When to Use
+Call once in `Program.cs` for all ASP.NET Core Minimal API and MVC applications.
 
-### `QueryableLinqToDBExtensions` (static class)
-
-Offset pagination extensions for LinqToDB `IQueryable<T>`.
-
-| Method | Description |
-|--------|-------------|
-| `ToPagedListAsync<T>(IQueryable<T>, PaginationParameters, CancellationToken)` | Returns an `IPagedList<T>` from a LinqToDB query using offset pagination. |
-| `ToPagedListAsync<T, TResult>(IQueryable<T>, Func<T, TResult>, PaginationParameters, CancellationToken)` | Returns a projected `IPagedList<TResult>`. |
-
-### `QueryableCursorProjectionExtensions` (static class)
-
-Cursor-based pagination for LinqToDB.
-
-| Method | Description |
-|--------|-------------|
-| `ToCursorPagedListAsync<T, TResult, TKey>(...)` | Returns a `ICursorPagedList<TResult>` using keyset cursor projection. |
-| `Keyset<T>(IQueryable<T>, CursorPaginationParameters)` | Returns a `KeysetBuilder<T>` for fluent keyset column registration. |
-
-### `KeysetBuilder<T>` (LinqToDB variant)
-
-| Method | Description |
-|--------|-------------|
-| `Ascending<TProp>(Expression<Func<T, TProp>>)` | Registers an ascending sort column. |
-| `Descending<TProp>(Expression<Func<T, TProp>>)` | Registers a descending sort column. |
-| `SortBy(SortParameters, IEnumerable<string>?)` | Registers sort columns from dynamic `SortParameters`. |
-| `ToCursorPagedListAsync(CancellationToken)` | Executes the keyset query and returns the paged result. |
+### 12. When NOT to Use
+Do not call in pure domain libraries; depend only on `EricksonLopez.Pagination.Abstractions`.
 
 ---
 
-## `EricksonLopez.Pagination.Result` — API Reference
+## `EricksonLopez.Pagination.AspNetCore.PaginationResultExtensions.ApplyETagHeaders`
 
-**Namespace:** `EricksonLopez.Pagination.Result`
+### 1. Signature
+```csharp
+public static bool ApplyETagHeaders<T>(
+    this PagedResponse<T> response,
+    HttpContext httpContext,
+    TimeSpan? maxAge = null,
+    PaginationETagOptions? etagOptions = null)
+```
 
-> [!NOTE]
-> This package targets `net10.0` only. It requires the `EricksonLopez.Result` package and uses the `Result<T>` / `Error` types from that library.
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `response` | `PagedResponse<T>` | Response envelope (also overloaded for `CursorPagedResponse<T>`). | Must satisfy contract type and state invariants | None (required) |
+| `httpContext` | `HttpContext` | Current HTTP context (`Response.Headers` and `Request.Headers.IfNoneMatch`). | Must satisfy contract type and state invariants | None (required) |
+| `maxAge` | `TimeSpan?` | Optional `Cache-Control: private, max-age=<sec>` duration. | Optional; may be `null` | `null` |
+| `etagOptions` | `PaginationETagOptions?` | Optional custom ETag factory (`CustomETagFactory` / `CustomCursorETagFactory`) for Native AOT. | Optional; may be `null` | `null` |
 
-### `PaginationErrors` (static class)
+### 3. Returns
+`bool` — `true` if the client's `If-None-Match` header matches the computed ETag (caller should return `304 Not Modified`).
 
-Pre-defined `Error` instances for pagination-specific failure scenarios.
+### 4. Exceptions & Failure Contracts
+- Marked `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` when `etagOptions.CustomETagFactory` is omitted.
 
-| Field | Type | Code | Description |
-|-------|------|------|-------------|
-| `InvalidCursor` | `Error` | Validation | The cursor format is malformed or the HMAC signature is invalid. |
-| `ExpiredCursor` | `Error` | Validation | The cursor was valid but its TTL has elapsed. |
-| `ReplayedCursor` | `Error` | Validation | The cursor nonce was already consumed (replay attack detected). |
+### 5. Remarks
+Defaults to `Cache-Control: private` (`BC-021`) to prevent cross-tenant caching in shared proxies/CDNs.
 
-### `PaginationResultExtensions` (static class)
+### 6. Basic Example
+```csharp
+using System;
+using EricksonLopez.Pagination.AspNetCore;
+using Microsoft.AspNetCore.Http;
 
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `ExecuteResultAsync<TList>` | `static Task<Result<TList>> ExecuteResultAsync<TList>(Func<Task<TList>> paginationQuery)` | Executes a pagination query and catches `InvalidPaginationCursorException`, `ExpiredPaginationCursorException`, and `ReplayedPaginationCursorException`, mapping them to typed `Error` results. Returns `Result<TList>.Ok` on success. |
+public static IResult WriteCached<T>(PagedResponse<T> response, HttpContext ctx)
+    => response.ApplyETagHeaders(ctx, TimeSpan.FromMinutes(2))
+        ? Results.StatusCode(StatusCodes.Status304NotModified)
+        : Results.Ok(response);
+```
 
+### 7. Advanced Example
+```csharp
+using System;
+using EricksonLopez.Pagination.AspNetCore;
+using Microsoft.AspNetCore.Http;
+
+public static bool ApplyAotETag<T>(PagedResponse<T> response, HttpContext ctx)
+{
+    var opts = new PaginationETagOptions
+    {
+        CustomETagFactory = static obj => obj is PagedResponse<T> r ? $"{r.Page}:{r.PageSize}:{r.Items.Count}" : "empty"
+    };
+    return response.ApplyETagHeaders(ctx, TimeSpan.FromMinutes(5), opts);
+}
+```
+
+### 8. Best Practices
+- Provide `CustomETagFactory` / `CustomCursorETagFactory` in Native AOT services.
+
+### 9. Performance Profile
+Computes deterministic 64-bit truncated SHA-256 ETag; eliminates body serialization on `304` hits.
+
+### 10. Common Errors
+- Expecting `Cache-Control: public` by default; `BC-021` enforces `private` for multi-tenant safety.
+
+### 11. When to Use
+Use on cacheable REST catalog and feed endpoints supporting RFC 7232 conditional requests.
+
+### 12. When NOT to Use
+Do not use when responses contain volatile per-request security nonces that invalidate ETags on every call.
+
+---
+
+## `EricksonLopez.Pagination.AspNetCore.PaginationExceptionHandler.TryHandleAsync`
+
+### 1. Signature
+```csharp
+public ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `httpContext` | `HttpContext` | Current HTTP request/response context. | Must satisfy contract type and state invariants | None (required) |
+| `exception` | `Exception` | Unhandled exception raised in the pipeline. | Must satisfy contract type and state invariants | None (required) |
+| `cancellationToken` | `CancellationToken` | Request cancellation token. | Cooperative cancellation token; checked before I/O or async waits | None (required) |
+
+### 3. Returns
+`ValueTask<bool>` — `true` if `exception` is an `InvalidPaginationCursorException` (or subclass) and RFC 9457 `ProblemDetails` was written; `false` otherwise.
+
+### 4. Exceptions & Failure Contracts
+- Maps `ExpiredPaginationCursorException` -> `410 Gone`, `ReplayedPaginationCursorException` -> `409 Conflict`, `InvalidPaginationCursorException` -> `400 Bad Request`.
+
+### 5. Remarks
+Uses `PaginationJsonSerializerContext.Default.ProblemDetails` for Native AOT-safe `application/problem+json` serialization.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.AspNetCore;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddExceptionHandler<PaginationExceptionHandler>();
+builder.Services.AddProblemDetails();
+```
+
+### 7. Advanced Example
+```csharp
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.AspNetCore;
+using Microsoft.AspNetCore.Http;
+
+public static async Task<int> HandleExpiredAsync()
+{
+    var handler = new PaginationExceptionHandler();
+    var ctx = new DefaultHttpContext();
+    ctx.Response.Body = new MemoryStream();
+    await handler.TryHandleAsync(ctx, new ExpiredPaginationCursorException("tok", System.DateTimeOffset.UtcNow), CancellationToken.None);
+    return ctx.Response.StatusCode; // 410
+}
+```
+
+### 8. Best Practices
+- Register alongside `builder.Services.AddProblemDetails()` and `app.UseExceptionHandler()`.
+
+### 9. Performance Profile
+Zero reflection; uses source-generated `PaginationJsonSerializerContext.Default.ProblemDetails`.
+
+### 10. Common Errors
+- Forgetting `app.UseExceptionHandler()` leaves cursor exceptions unhandled (`500`).
+
+### 11. When to Use
+Use in ASP.NET Core Minimal APIs and MVC apps to standardize cursor error responses.
+
+### 12. When NOT to Use
+Do not use in Railway-Oriented APIs where `ExecuteResultAsync` already intercepts cursor errors into `Result<T>`.
+
+---
+
+## `EricksonLopez.Pagination.Blazor.PaginationBlazorServiceCollectionExtensions.AddPaginationBlazor`
+
+### 1. Signature
+```csharp
+public static IServiceCollection AddPaginationBlazor(
+    this IServiceCollection services,
+    Action<PaginationUIOptions>? configure = null)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `services` | `IServiceCollection` | Blazor Server or WebAssembly DI container. | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+| `configure` | `Action<PaginationUIOptions>?` | Optional delegate configuring CSS classes (`ContainerClass`, `PaginationClass`, `ListClass`, `ItemClass`, `LinkClass`, `ActiveClass`, `DisabledClass`). | Optional; may be `null` | `null` |
+
+### 3. Returns
+The updated `IServiceCollection`.
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `services` is `null`.
+
+### 5. Remarks
+Pair with `<PagedListPager>` and `<CursorPagedListPager>` components and presets `PaginationUIOptions.Bootstrap`, `PaginationUIOptions.Bootstrap5`, or `PaginationUIOptions.Tailwind`.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.Blazor;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddPaginationBlazor();
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Pagination.Blazor;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddPaginationBlazor(o =>
+{
+    o.ContainerClass = "my-4";
+    o.ActiveClass = "bg-blue-600 text-white";
+    o.DisabledClass = "opacity-50 pointer-events-none";
+});
+```
+
+### 8. Best Practices
+- Use `HeadlessTemplate` on `<PagedListPager>` / `<CursorPagedListPager>` for custom design systems.
+
+### 9. Performance Profile
+Components override `ShouldRender()` and guard navigation clicks with `Interlocked.CompareExchange` to prevent duplicate server callbacks.
+
+### 10. Common Errors
+- Setting `[Parameter]` properties imperatively from external C# code triggers Razor analyzer `BL0005`.
+
+### 11. When to Use
+Use in Blazor Server and Blazor WebAssembly applications rendering offset or cursor pagers.
+
+### 12. When NOT to Use
+Do not reference in backend API-only microservices.
+
+---
+
+## `EricksonLopez.Pagination.Grpc.PaginationGrpcExtensions.ToMessage`
+
+### 1. Signature
+```csharp
+public static PagedListMetadataMessage ToMessage<T>(this IPagedList<T> pagedList)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `pagedList` | `IPagedList<T>` | Non-null paged list (also overloaded for `IPagedList`, `ICursorPagedList`, `ICursorPagedList<T>`, and custom `TResponse : IMessage`). | Non-null paged list (also overloaded for `IPagedList`, `ICursorPagedList`, `ICursorPagedList<T>`, and custom `TResponse : IMessage`) | None (required) |
+
+### 3. Returns
+A Protobuf `PagedListMetadataMessage` (or `CursorPagedListMetadataMessage`) with `optional int64` counts and `optional string` cursors (`BC-020`).
+
+### 4. Exceptions & Failure Contracts
+- Throws `ArgumentNullException` if `pagedList` is `null`.
+
+### 5. Remarks
+Pairs with `ToParameters(...)` extensions on `PaginationParametersMessage`, `CursorPaginationParametersMessage`, `FilterParametersMessage`, and `SortParametersMessage`.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Grpc;
+
+var list = PagedList<int>.WithCount([1, 2, 3], PaginationParameters.Default, 3);
+PagedListMetadataMessage msg = list.ToMessage();
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Grpc;
+
+public static PaginationParameters ReadRequest(PaginationParametersMessage request, IPaginationOptions opts)
+    => request.ToParameters(opts);
+```
+
+### 8. Best Practices
+- Use `ToMessage(response, (resp, meta) => ...)` to populate metadata directly inside your custom `.proto` response message.
+
+### 9. Performance Profile
+Direct field mapping with zero reflection; Native AOT compatible.
+
+### 10. Common Errors
+- Ignoring `HasTotalCount` on `PagedListMetadataMessage` when `countTotal: false` was used.
+
+### 11. When to Use
+Use in gRPC services transmitting pagination requests and metadata over Protobuf.
+
+### 12. When NOT to Use
+Do not use in REST/JSON APIs; use `PagedResponse<T>` or `CursorPagedResponse<T>`.
+
+---
+
+## `EricksonLopez.Pagination.OpenApi.PaginationOperationTransformer.TransformAsync`
+
+### 1. Signature
+```csharp
+public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `operation` | `OpenApiOperation` | OpenAPI operation metadata being transformed. | Must satisfy contract type and state invariants | None (required) |
+| `context` | `OpenApiOperationTransformerContext` | Operation transformer context containing parameter descriptions. | Must satisfy contract type and state invariants | None (required) |
+| `cancellationToken` | `CancellationToken` | Cancellation token. | Cooperative cancellation token; checked before I/O or async waits | None (required) |
+
+### 3. Returns
+`Task` completing after enriching `page`, `pageSize`, `first`, `last`, `after`, `before`, `filter`, and `sortBy` parameter descriptions/examples.
+
+### 4. Exceptions & Failure Contracts
+- Gracefully handles null `context` or operations without pagination parameters (`Task.CompletedTask`).
+
+### 5. Remarks
+Register via `options.AddPaginationSupport()` on `Microsoft.AspNetCore.OpenApi.OpenApiOptions` (or `SwaggerGenOptions` for Swashbuckle `PaginationOperationFilter`).
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.OpenApi;
+using Microsoft.AspNetCore.OpenApi;
+
+var openApiOptions = new OpenApiOptions();
+openApiOptions.AddPaginationSupport();
+```
+
+### 7. Advanced Example
+```csharp
+using EricksonLopez.Pagination.OpenApi;
+using Microsoft.Extensions.DependencyInjection;
+using Swashbuckle.AspNetCore.SwaggerGen;
+
+public static void ConfigureSwagger(IServiceCollection services)
+{
+    services.AddOpenApi(o => o.AddPaginationSupport());
+    services.AddSwaggerGen(o => o.AddPaginationSupport());
+}
+```
+
+### 8. Best Practices
+- Use `Microsoft.AspNetCore.OpenApi` (`AddOpenApi(o => o.AddPaginationSupport())`) for new .NET 10 services.
+
+### 9. Performance Profile
+Runs once at OpenAPI document generation time; zero runtime request overhead.
+
+### 10. Common Errors
+- Using deprecated `.WithOpenApi()` (`ASPDEPR002`) instead of `AddOpenApi` + `IOpenApiOperationTransformer`.
+
+### 11. When to Use
+Use to automatically document pagination, filter DSL, and sort DSL query parameters in OpenAPI/Swagger specs.
+
+### 12. When NOT to Use
+Do not use in worker services or gRPC-only hosts without HTTP OpenAPI endpoints.
+
+---
+
+## `EricksonLopez.Pagination.SourceGenerators.FilterProviderGenerator.Initialize`
+
+### 1. Signature
+```csharp
+public void Initialize(IncrementalGeneratorInitializationContext context)
+```
+
+### 2. Parameters
+| Parameter | Type | Description | Invariants / Constraints | Default |
+|---|---|---|---|---|
+| `context` | `IncrementalGeneratorInitializationContext` | Roslyn incremental generator host context (`netstandard2.0`). | Non-null reference required (`ArgumentNullException` if `null`) | None (required) |
+
+### 3. Returns
+`void`. Emits `<Namespace>.Generated.<Entity>FilterProvider` implementing `IFilterProvider<TEntity>` for every type annotated with `[GenerateFilterProvider]`.
+
+### 4. Exceptions & Failure Contracts
+- Generated `Build(FilterParameters)` throws `ArgumentOutOfRangeException` if clauses exceed `20` or value length exceeds `1000`, and `InvalidOperationException` if property depth exceeds `3`.
+
+### 5. Remarks
+Companion generator `CursorDecoderGenerator` emits `EricksonLopez.Pagination.Generated.CursorDecoderRegistryFactory` (`SharedRegistry`, `CreateRegistry()`, `AddAotCursorDecoders()`) and reports compile-time error `PAG001` on unsupported cursor key types. Companion analyzers (`EricksonLopez.Pagination.Analyzers`) enforce `PAG002`–`PAG008`.
+
+### 6. Basic Example
+```csharp
+using EricksonLopez.Pagination.Abstractions;
+
+[GenerateFilterProvider]
+public sealed class ProductFilterTarget
+{
+    [Filterable]
+    public int Id { get; set; }
+
+    [Filterable("product_name")]
+    public string Name { get; set; } = string.Empty;
+}
+```
+
+### 7. Advanced Example
+```csharp
+using System.Linq;
+using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.EntityFrameworkCore;
+
+public static IQueryable<T> ApplyGeneratedFilter<T>(IQueryable<T> query, IFilterProvider<T> provider, FilterParameters filter)
+    => query.ApplyFilter(provider, filter);
+```
+
+### 8. Best Practices
+- Wire `EricksonLopez.Pagination.SourceGenerators` and `EricksonLopez.Pagination.Analyzers` as `OutputItemType="Analyzer" ReferenceOutputAssembly="false"` when referencing locally, or as standard development NuGet dependencies.
+
+### 9. Performance Profile
+Zero runtime reflection, zero `ExpressionCache` dynamic compilation overhead, 100% Native AOT compatible.
+
+### 10. Common Errors
+- Leaving unannotated public properties on a `[GenerateFilterProvider]` class alongside `[Filterable]` properties emits unreachable `break` warnings (`CS0162`) in the generated switch; annotate all intended filterable properties or avoid mixing when `TreatWarningsAsErrors` is active.
+
+### 11. When to Use
+Use in all Native AOT / trimmed `.NET 10` applications performing dynamic filtering or typed cursor decoding.
+
+### 12. When NOT to Use
+Do not use `FilterProviderGenerator` when custom runtime-only `IFilterOperatorProvider<T>` operators are required; use reflection `ApplyFilter` with `customOperatorProvider`.

@@ -47,7 +47,15 @@ Cryptographic hashes are appropriate for security contexts. This fingerprint is 
 
 ## Decision
 
-Use **FNV-1a 32-bit** with the **fully-qualified type name** as the hash input:
+Use **FNV-1a 32-bit** over the entity type name (`typeof(T).FullName`), ordered property type full names, member names (`Member.Name`), sort direction (`ASC`/`DESC`), and optional tenant scope (`_tenantId`):
+
+```csharp
+// Actual implementation incorporates typeof(T).FullName, property Type.FullName,
+// Member.Name, sort direction byte, and optional _tenantId scope separator
+// to guarantee disambiguation across entities, columns with identical types, and tenants.
+```
+
+*(Original conceptual snippet preserved below for illustration; production code hashes entity + member + type + direction + tenant scope deterministically via FNV-1a.)*
 
 ```csharp
 const uint FnvOffset = 2166136261u;
