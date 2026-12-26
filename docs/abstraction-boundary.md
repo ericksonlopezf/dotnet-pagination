@@ -13,7 +13,7 @@
 - **Sorting & Filtering Primitives**:
   - `SortParameters`, `SortDirection`
   - `FilterParameters`, `FilterableAttribute`, `GenerateFilterProviderAttribute`
-  - `IFilterProvider<T>`, `IFilterOperatorProvider`, `FilterExpressionExtensions`
+  - `IFilterProvider<T>`, `IFilterOperatorProvider<TEntity>`, `FilterExpressionExtensions`
 - **Cursor & Security Primitives**:
   - `ICursorEncoder`, `ICursorDecoderRegistry`, `ICursorReplayStore`, `RawCursorValue`
   - `IPagedListFactory`, `ICursorPagedListFactory`, `IPaginationOptions`
@@ -31,7 +31,7 @@
 - Protocol buffers and transport mappings (`EricksonLopez.Pagination.Grpc`, `EricksonLopez.Pagination.Relay`).
 
 ## 4. Allowed Dependencies
-- **.NET BCL only** (`net8.0`, `net9.0`, `net10.0`).
+- **.NET BCL only** (`net10.0`).
 - **Zero** external NuGet packages or sibling package references.
 
 ## 5. Forbidden Dependencies

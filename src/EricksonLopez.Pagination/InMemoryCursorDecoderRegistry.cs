@@ -23,9 +23,6 @@ public sealed class InMemoryCursorDecoderRegistry : ICursorDecoderRegistry
     }
 
     /// <inheritdoc/>
-#if NET5_0_OR_GREATER
-    [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(Func<,>))]
-#endif
     public bool TryGetDecoder<TKey>(out Func<string, TKey>? decoder)
     {
         if (_decoders.TryGetValue(typeof(TKey), out var decoderDelegate) && decoderDelegate is Func<string, TKey> typed)

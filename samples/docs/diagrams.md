@@ -1,4 +1,4 @@
-# Architecture Diagrams — EricksonLopez.Pagination
+﻿# Architecture Diagrams — EricksonLopez.Pagination
 
 > Updated with complete diagrams for all library layers.
 > For narrative description, see [architecture-guide.md](architecture-guide.md) and [functional-map.md](functional-map.md).
@@ -190,11 +190,11 @@ flowchart TD
     I -- "~=" --> K["string.Contains()"]
     I -- "^=" --> L["string.StartsWith()"]
     I -- "$=" --> M["string.EndsWith()"]
-    J --> N["Expression<Func<T,bool>> combined via AndAlso/OrElse"]
+    J --> N["Expression<Func&lt;T,bool&gt;> combined via AndAlso/OrElse"]
     K --> N
     L --> N
     M --> N
-    N --> O["IQueryable<T>.Where(expression) → SQL WHERE"]
+    N --> O["IQueryable&lt;T&gt;.Where(expression) → SQL WHERE"]
 ```
 
 ---
@@ -336,6 +336,6 @@ flowchart TD
     Handler --> Log["PaginationLogEvents / PaginationMetrics"]
     Handler --> ProblemDetails["RFC 7807 ProblemDetails JSON\nHTTP 400 Bad Request\n(or 410 Gone / 409 Conflict)"]
     ProblemDetails --> ReturnClient["Returned to Client"]
-    Query --> SuccessResponse["HTTP 200 OK + PagedResponse<T> / ETag"]
+    Query --> SuccessResponse["HTTP 200 OK + PagedResponse&lt;T&gt; / ETag"]
 ```
 

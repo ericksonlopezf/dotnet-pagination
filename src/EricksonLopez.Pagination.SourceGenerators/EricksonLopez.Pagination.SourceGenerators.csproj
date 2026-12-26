@@ -3,16 +3,16 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
     <IncludeBuildOutput>false</IncludeBuildOutput>
-    <LangVersion>12.0</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <Nullable>enable</Nullable>
     <IsPackable>true</IsPackable>
     <PublishAot>false</PublishAot>
     <PublishTrimmed>false</PublishTrimmed>
-    <DisablePackageValidationBaseline>true</DisablePackageValidationBaseline>
     <PackageId>EricksonLopez.Pagination.SourceGenerators</PackageId>
-    <Description>Roslyn source generator for Native AOT cursor decoders in EricksonLopez.Pagination.</Description>
-    <PackageTags>$(CommonPackageTags);source-generator;incremental-generator;roslyn;code-generation;native-aot;compile-time</PackageTags>
+    <Description>Roslyn source generator for Native AOT cursor decoders and filter providers in EricksonLopez.Pagination.</Description>
+    <PackageTags>$(CommonPackageTags);source-generator;incremental-generator;roslyn;code-generation;compile-time;native-aot</PackageTags>
     <NoWarn>$(NoWarn);NU5128</NoWarn>
     <IncludeSymbols>false</IncludeSymbols>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_AddAnalyzersToOutput</TargetsForTfmSpecificContentInPackage>
@@ -27,9 +27,12 @@
   </Target>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.Pagination.SourceGenerators.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>
-

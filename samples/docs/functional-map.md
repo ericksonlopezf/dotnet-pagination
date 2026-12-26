@@ -1,4 +1,4 @@
-# Functional Map — EricksonLopez.Pagination
+﻿# Functional Map — EricksonLopez.Pagination
 
 > Official Architectural and Functional Flow Specification for `EricksonLopez.Pagination`.  
 > Maps all public library components across their real architectural layers from entry to exit.
@@ -18,7 +18,7 @@ graph TD
     subgraph "2. Processing Layer"
         FilterEngine["Dynamic Filter AST Compilation\nApplyFilter / FilterExpression\nAllowlist Security (FilterableAttribute)"]
         SortEngine["Dynamic Sort Engine\nApplySort / Expression Trees"]
-        KeysetEngine["KeysetBuilder<T> / DapperKeysetBuilder<T>\nMulti-Column Predicate Construction\nTie-Breaker Column Enforcement"]
+        KeysetEngine["KeysetBuilder&lt;T&gt; / DapperKeysetBuilder&lt;T&gt;\nMulti-Column Predicate Construction\nTie-Breaker Column Enforcement"]
         SecurityEngine["ICursorEncoder (HmacCursorEncoder)\nHMAC-SHA256 Signature Verification\nTTL Validation & Nonce Replay Check"]
     end
 
@@ -35,8 +35,8 @@ graph TD
     end
 
     subgraph "5. Publication Layer"
-        Responses["Structured DTOs\nPagedResponse<T> / CursorPagedResponse<T>\nHATEOAS Hypermedia Links"]
-        Protocols["Protocol Formats\nGraphQL Relay Connection<TNode>, Edge, PageInfo\ngRPC Metadata Headers\nResult<T> Envelopes"]
+        Responses["Structured DTOs\nPagedResponse&lt;T&gt; / CursorPagedResponse&lt;T&gt;\nHATEOAS Hypermedia Links"]
+        Protocols["Protocol Formats\nGraphQL Relay Connection&lt;TNode&gt;, Edge, PageInfo\ngRPC Metadata Headers\nResult&lt;T&gt; Envelopes"]
     end
 
     subgraph "6. Consumers"

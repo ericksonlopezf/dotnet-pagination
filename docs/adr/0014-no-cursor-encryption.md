@@ -1,7 +1,7 @@
 # ADR-0014 — No Cursor Encryption (AES-256)
 
 ## Status
-Accepted — August 2026
+Accepted — August 2026 _(Reaffirmed in v3.0.0: HMAC-SHA256 binary v3 cursor framing + opaque encoding remain the canonical integrity & tamper-resistance boundary)_
 
 ## Date
 2026-09-04

@@ -1,5 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Text.Json.Serialization;
 
 namespace EricksonLopez.Pagination.Relay;
 
@@ -14,7 +15,7 @@ public sealed record Edge<TNode>
     /// </summary>
     /// <param name="node">The item entity at the end of the edge.</param>
     /// <param name="cursor">A cursor token for pagination seek navigation.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="cursor"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="cursor"/> is <see langword="null"/>.</exception>
     public Edge(TNode node, string cursor)
     {
         Node = node;
@@ -24,10 +25,12 @@ public sealed record Edge<TNode>
     /// <summary>
     /// Gets the item entity at the end of the edge.
     /// </summary>
+    [JsonPropertyName("node")]
     public TNode Node { get; init; }
 
     /// <summary>
     /// Gets a cursor for use in pagination.
     /// </summary>
+    [JsonPropertyName("cursor")]
     public string Cursor { get; init; }
 }

@@ -1,7 +1,12 @@
-# Migration Guide
+# Migration Guide (Historical: v0.9.0 -> v2.0.0)
 
 > [!NOTE]
-> This migration guide documents breaking changes and architectural transitions across releases, including the **2.0.0** release (2026-09-21) and historical transitions leading to 1.0.0.
+> For upgrading from **v2.0.0 to v3.0.0**, see the dedicated **[Migration Guide: v2.0.0 to v3.0.0](migration-v3.md)** covering all `BC-009`..`BC-022` and ApiCompat breaking changes.
+> This document preserves historical migration guides for **1.0.0 -> 2.0.0** and **0.9.0 -> 1.0.0**.
+
+## Migrating from 2.0.0 to 3.0.0
+
+See [Migration Guide: v2.0.0 to v3.0.0](migration-v3.md).
 
 ## Migrating from 1.0.0 to 2.0.0 (Release: 2026-09-21)
 

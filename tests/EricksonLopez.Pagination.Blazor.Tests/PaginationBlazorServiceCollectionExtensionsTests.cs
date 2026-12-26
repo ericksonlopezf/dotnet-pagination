@@ -23,4 +23,16 @@ public class PaginationBlazorServiceCollectionExtensionsTests
 
         options.ContainerClass.Should().Be("test-container");
     }
+
+    [Fact]
+    public void AddPaginationBlazor_WithoutConfigureAction_RegistersDefaultOptions()
+    {
+        var services = new ServiceCollection();
+        services.AddPaginationBlazor();
+
+        var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptions<PaginationUIOptions>>().Value;
+
+        options.ContainerClass.Should().BeEmpty();
+    }
 }

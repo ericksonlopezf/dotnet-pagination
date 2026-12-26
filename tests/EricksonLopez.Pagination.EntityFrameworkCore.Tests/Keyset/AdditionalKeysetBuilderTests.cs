@@ -272,31 +272,41 @@ public class AdditionalKeysetBuilderTests
 
         var list2 = await builder2.ToCursorPagedListAsync();
         list2.Should().HaveCount(1);
+
+        var descBuilder = items.Keyset(new CursorPaginationParametersBuilder().WithFirst(1).Build())
+            .Descending(x => x.BooleanValue);
+        var pagedDesc = await descBuilder.ToCursorPagedListAsync();
+
+        var descBuilder2 = items.Keyset(new CursorPaginationParametersBuilder().WithFirst(1).WithAfter(pagedDesc.EndCursor).Build())
+            .Descending(x => x.BooleanValue);
+        var listDesc2 = await descBuilder2.ToCursorPagedListAsync();
+        listDesc2.Should().HaveCount(1);
     }
 
     [Fact]
-    public async Task KeysetBuilder_StringCoalesce_HandlesNullStrings()
+    public async Task KeysetBuilder_StringKeyset_DoesNotEmitCoalesceAndHandlesNonNullStrings()
     {
-        // Act: Create an entity with a null string
+        // Non-null string columns paginate cleanly without wrapping indexed columns in COALESCE(...)
         using var context = GetContext(2);
-        (await context.Entities.FirstAsync(e => e.Id == 1)).Name2 = null;
+        (await context.Entities.FirstAsync(e => e.Id == 1)).Name2 = "A";
         (await context.Entities.FirstAsync(e => e.Id == 2)).Name2 = "B";
         await context.SaveChangesAsync();
 
         var items = context.Entities.AsQueryable();
 
         var builder = items.Keyset(new CursorPaginationParametersBuilder().WithFirst(1).Build())
-            .Descending(x => x.Name2)
+            .Descending(x => x.Name2!)
             .Ascending(x => x.Id);
 
         var paged = await builder.ToCursorPagedListAsync();
 
         var builder2 = items.Keyset(new CursorPaginationParametersBuilder().WithFirst(1).WithAfter(paged.EndCursor).Build())
-            .Descending(x => x.Name2)
+            .Descending(x => x.Name2!)
             .Ascending(x => x.Id);
 
         var list2 = await builder2.ToCursorPagedListAsync();
         list2.Should().HaveCount(1);
+        list2[0].Id.Should().Be(1);
     }
     [Fact]
     public async Task KeysetBuilder_CursorPartsMismatch_ThrowsInvalidPaginationCursorException()

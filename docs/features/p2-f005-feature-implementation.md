@@ -48,7 +48,7 @@ From `roadmap.md` Phase 2:
 
 ## 5. Architecture Impact
 
-Zero breaking changes. Seamlessly enables `ObjectId` keyset cursor pagination with forward and backward navigation.
+Zero breaking changes. Enables `ObjectId` keyset cursor pagination with forward and backward navigation.
 
 ---
 

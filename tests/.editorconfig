@@ -1,3 +1,4 @@
+# Copyright © Erickson Lopez. MIT License.
 [*.cs]
 # Disables IDE1006 (Naming Rule Violation) and CA1707 specifically for test projects
 # to permit the tripartite Method_Scenario_Result (Osherove) pattern,

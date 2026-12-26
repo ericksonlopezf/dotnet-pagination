@@ -8,9 +8,12 @@ internal static class PaginationParametersExtensions
 {
     public static int GetSkip(this PaginationParameters parameters)
     {
-        long skip = ((long)parameters.Page - 1L) * parameters.PageSize;
-        // Stryker disable once all : Overflow clamping on skip > int.MaxValue
-        return skip > int.MaxValue ? int.MaxValue : (int)skip;
+        long skip = parameters.GetOffset();
+        if (skip > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
+        }
+        return (int)skip;
     }
 }
 

@@ -18,9 +18,6 @@ public class TestDbContext : DbContext
 
     public TestDbContext(DbContextOptions<TestDbContext> options) : base(options) { }
 
-    /// <summary>
-    /// Creates an initialized in-memory SQLite database context with schema and optional seeded entities.
-    /// </summary>
     public static TestDbContext CreateInMemory(int entityCount = 0)
     {
         var context = new TestDbContext();
@@ -37,9 +34,6 @@ public class TestDbContext : DbContext
         return context;
     }
 
-    /// <summary>
-    /// Asynchronously creates an initialized in-memory SQLite database context with schema and optional seeded entities.
-    /// </summary>
     public static async Task<TestDbContext> CreateInMemoryAsync(int entityCount = 0)
     {
         var context = new TestDbContext();

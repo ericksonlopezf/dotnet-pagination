@@ -108,7 +108,6 @@ public class PaginationParametersTests
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
 
-#if NET7_0_OR_GREATER
     [Theory]
     [InlineData("page=2", 2, 10)]
     [InlineData("pageSize=50", 1, 50)]
@@ -152,7 +151,25 @@ public class PaginationParametersTests
         var parameters = new PaginationParameters { PageSize = 1 };
         parameters.PageSize.Should().Be(1);
     }
-#endif
+
+    [Fact]
+    public void ParameterizedConstructor_WithOptionalDefaults_PreservesZeroInitAndValidates()
+    {
+        var zeroInit = new PaginationParameters();
+        zeroInit.Page.Should().Be(1);
+        zeroInit.PageSize.Should().Be(10);
+
+        var onlyPage = new PaginationParameters(page: 2);
+        onlyPage.Page.Should().Be(2);
+        onlyPage.PageSize.Should().Be(10);
+
+        var onlySize = new PaginationParameters(pageSize: 25);
+        onlySize.Page.Should().Be(1);
+        onlySize.PageSize.Should().Be(25);
+
+        Action invalidPage = () => _ = new PaginationParameters(0, 10);
+        invalidPage.Should().Throw<ArgumentOutOfRangeException>();
+    }
 
     [Fact]
     public void Equality_And_HashCode_WorkAsExpected()

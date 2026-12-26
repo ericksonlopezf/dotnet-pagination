@@ -19,14 +19,12 @@ public class PaginationParametersExtensionsTests
     }
 
     [Fact]
-    public void GetSkip_WhenMultiplicationOverflowsInt32_ClampsToInt32MaxValue()
+    public void GetSkip_WhenMultiplicationOverflowsInt32_ThrowsArgumentOutOfRangeException()
     {
-        // Finding: CRITICAL-01 regression test
-        // 1,000,000 * 10,000 = 10,000,000,000 (which overflows int.MaxValue and would wrap to negative)
+        // 1,000,000 * 10,000 = 10,000,000,000 (which overflows int.MaxValue)
         var parameters = PaginationParameters.Create(1_000_001, 10_000);
-        var result = parameters.GetSkip();
-
-        result.Should().Be(int.MaxValue);
+        Action act = () => parameters.GetSkip();
+        act.Should().Throw<ArgumentOutOfRangeException>();
     }
 }
 

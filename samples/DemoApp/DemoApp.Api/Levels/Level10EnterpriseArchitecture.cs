@@ -17,19 +17,13 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 10 — Enterprise Architecture and Best Practices.
-/// Demonstrates: ToPagedResult with automatic ETag, manual ApplyETagHeaders,
-/// OutputCaching + Vary, endpoint-specific maxPageSize, OpenTelemetry metrics,
-/// ToPagedListDeferredAsync (deferred join pattern), and FilterExpressionExtensions (.And/.Or/.Not).
-/// </summary>
 public static class Level10EnterpriseArchitecture
 {
     public static void MapLevel10Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level10").WithTags("Level 10 - Enterprise Best Practices");
 
-        // ─── 10a. ToPagedResult — IResult with automated ETag ─────────────────
+        // 10a. ToPagedResult — IResult with automated ETag
         group.MapGet("/products/etag", async (
             [AsParameters] PaginationParameters pagination,
             HttpContext httpContext,
@@ -44,7 +38,7 @@ public static class Level10EnterpriseArchitecture
         })
         .WithSummary("ToPagedResult: IResult with deterministic ETag + Cache-Control — automated 304 Not Modified");
 
-        // ─── 10b. ToCursorPagedResult — ETag for keyset cursor pagination ─────
+        // 10b. ToCursorPagedResult — ETag for keyset cursor pagination
         group.MapGet("/products/cursor-etag", async (
             [AsParameters] CursorPaginationParameters cursor,
             HttpContext httpContext,
@@ -61,7 +55,7 @@ public static class Level10EnterpriseArchitecture
         })
         .WithSummary("ToCursorPagedResult: ETag + Cache-Control for keyset cursor pagination");
 
-        // ─── 10c. OutputCaching + VaryByQuery ─────────────────────────────────
+        // 10c. OutputCaching + VaryByQuery
         group.MapGet("/products/cached", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -78,7 +72,7 @@ public static class Level10EnterpriseArchitecture
             .SetVaryByQuery("page", "pageSize")
             .Expire(TimeSpan.FromMinutes(5)));
 
-        // ─── 10d. Endpoint-specific maxPageSize ───────────────────────────────
+        // 10d. Endpoint-specific maxPageSize
         group.MapGet("/products/max-size", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -92,7 +86,7 @@ public static class Level10EnterpriseArchitecture
         })
         .WithSummary("Endpoint maxPageSize: overrides global MaxPageSize for specific high-volume export endpoints");
 
-        // ─── 10e. ApplyETagHeaders — manual conditional ETag control ──────────
+        // 10e. ApplyETagHeaders — manual conditional ETag control
         group.MapGet("/products/manual-etag", async (
             [AsParameters] PaginationParameters pagination,
             HttpContext httpContext,
@@ -114,7 +108,7 @@ public static class Level10EnterpriseArchitecture
         })
         .WithSummary("ApplyETagHeaders: manual ETag evaluation + 304 Not Modified control");
 
-        // ─── 10f. Observability and OpenTelemetry (Tracing and Metrics) ───────
+        // 10f. Observability and OpenTelemetry (Tracing and Metrics)
         group.MapGet("/products/observability", () =>
         {
             return Results.Ok(new
@@ -133,7 +127,7 @@ public static class Level10EnterpriseArchitecture
         })
         .WithSummary("OpenTelemetry Observability: native Meter and instruments for pagination telemetry");
 
-        // ─── 10g. ToPagedListDeferredAsync — deferred join pattern ────────────
+        // 10g. ToPagedListDeferredAsync — deferred join pattern
         group.MapGet("/products/deferred-join", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -157,7 +151,7 @@ public static class Level10EnterpriseArchitecture
         })
         .WithSummary("ToPagedListDeferredAsync: deferred join pattern — IDs first, full entities second for wide tables");
 
-        // ─── 10h. FilterExpressionExtensions (.And/.Or/.Not) ─────────────────
+        // 10h. FilterExpressionExtensions (.And/.Or/.Not)
         group.MapGet("/products/composed-filter", async (
             [AsParameters] PaginationParameters pagination,
             decimal? minPrice,
@@ -199,7 +193,7 @@ public static class Level10EnterpriseArchitecture
         })
         .WithSummary("FilterExpressionExtensions (.And/.Or/.Not): fluent typed Expression<Func<T,bool>> composition");
 
-        // ─── 10i. AddPaginationValidation() on RouteGroupBuilder ──────────────
+        // 10i. AddPaginationValidation() on RouteGroupBuilder
         var exportGroup = app.MapGroup("/api/level10/export")
             .WithTags("Level 10 - Enterprise Best Practices")
             .AddPaginationValidation();

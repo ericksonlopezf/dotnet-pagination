@@ -1,6 +1,6 @@
 # EricksonLopez.Pagination — Showcase & Reference Implementation
 
-**EricksonLopez.Pagination** is a high-performance, enterprise-grade pagination library for .NET supporting both *Offset* and *Keyset (Cursor)* pagination across EF Core, Dapper, MongoDB, Azure Cosmos DB, LinqToDB, and gRPC.
+**EricksonLopez.Pagination** is a low-allocation pagination library for .NET supporting both *Offset* and *Keyset (Cursor)* pagination across EF Core, Dapper, MongoDB, Azure Cosmos DB, LinqToDB, and gRPC.
 
 ---
 
@@ -58,10 +58,10 @@ Then open `http://localhost:5000/swagger` or navigate to `/health`.
 - [Conceptual Map](docs/conceptual-map.md)
 - [Quick Start Guide](docs/quick-start.md)
 - [Getting Started Guide](docs/getting-started.md)
-- [Cookbook & Recipes (22 Production Recipes)](docs/cookbook.md)
+- [Cookbook & Recipes (22 Production Recipes)](../docs/cookbook.md)
 - [Architecture Diagrams (12 Mermaid Diagrams)](docs/diagrams.md)
 - [Architecture & Design Guide](docs/architecture-guide.md)
-- [Performance & Optimization Guide](docs/performance-guide.md)
+- [Performance & Optimization Guide](../docs/performance.md)
 - [Best Practices Guide](docs/best-practices.md)
 - [Troubleshooting & Diagnostics](docs/troubleshooting.md)
 - [Migration Guide](docs/migration-guide.md)

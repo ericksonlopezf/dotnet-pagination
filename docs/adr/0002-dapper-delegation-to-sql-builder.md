@@ -1,7 +1,7 @@
 # ADR-0002: Delegation of Dapper Pagination to SQL Builder
 
 ## Status
-Amended — August 2026 (see Decision 2 below)
+Amended — August 2026 (Decision 2); Updated for v3.0.0 (all 5 SQL dialects including Oracle `:` parameter prefix via `CursorSqlBuilder` and `DapperKeysetBuilder`)
 
 ## Date
 2026-09-04
@@ -15,7 +15,7 @@ Amended — August 2026 (see Decision 2 below)
 ### Context
 Initially, we considered removing the `EricksonLopez.Pagination.Dapper` package to delegate raw SQL generation to an external `dotnet-sql-builder` repository. The rationale was to avoid maintaining dialect-specific string manipulation within a pagination library.
 
-However, community feedback and further architectural review revealed that requiring a full enterprise-grade SQL builder merely to paginate a query created unnecessary friction and a steep adoption barrier. A lightweight, focused Dapper integration within this repository provides immediate value to users without the overhead of an external SQL builder.
+However, community feedback and architectural review revealed that requiring a full standalone SQL builder merely to paginate a query created unnecessary friction and an adoption barrier. A lightweight, focused Dapper integration within this repository provides immediate value without the overhead of an external SQL builder.
 
 ### Decision
 We decided to **restore** and maintain the `EricksonLopez.Pagination.Dapper` package within this repository.

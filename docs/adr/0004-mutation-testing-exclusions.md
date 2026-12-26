@@ -3,7 +3,7 @@
 Date: 2026-08-05
 
 ## Status
-Accepted
+**Superseded (v3.0.0)** — All 17 ecosystem packages now have dedicated root `stryker-*-config.json` profiles (`High 100% / Low 98% / Break 95%`) executed by `.github/workflows/mutation-testing.yml`. The original `EntityFrameworkCore`, `MongoDB`, `OpenApi`, and `LinqToDB` package exclusions below are kept solely for historical context.
 
 ## Date
 2026-08-05

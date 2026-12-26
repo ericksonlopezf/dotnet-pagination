@@ -1,14 +1,17 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace EricksonLopez.Pagination.Analyzers;
 
 /// <summary>
-/// Provides a diagnostic analyzer that warns about the use of insecure default cursor encoders.
+/// Provides a diagnostic analyzer that warns about the use of insecure or unconfigured cursor encoders.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class CursorSecurityAnalyzer : DiagnosticAnalyzer
@@ -36,7 +39,6 @@ public class CursorSecurityAnalyzer : DiagnosticAnalyzer
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
-    // Stryker disable all : Roslyn analyzer registration boilerplate
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
     {
@@ -45,28 +47,142 @@ public class CursorSecurityAnalyzer : DiagnosticAnalyzer
 
         context.RegisterOperationAction(AnalyzeInvocation, OperationKind.Invocation);
     }
-    // Stryker restore all
 
-    private void AnalyzeInvocation(OperationAnalysisContext context)
+    private static void AnalyzeInvocation(OperationAnalysisContext context)
     {
-        if (context.Operation is not IInvocationOperation invocation) return;
-
+        var invocation = (IInvocationOperation)context.Operation;
         var methodName = invocation.TargetMethod.Name;
 
-        // We only care about ToCursorPagedListAsync methods
-        if (methodName != "ToCursorPagedListAsync") return;
+        if (methodName is not ("ToCursorPagedListAsync" or "ToCursorPagedList"))
+            return;
 
-        // Check if the declaring type is from EricksonLopez.Pagination
-        var declaringType = invocation.TargetMethod.ContainingType;
-        if (declaringType?.ContainingNamespace?.ToDisplayString().StartsWith("EricksonLopez.Pagination") != true) return;
+        if (!AnalyzerHelpers.IsPaginationMethod(invocation.TargetMethod))
+            return;
 
-        // Since analyzers run per-file, we cannot definitively know if they configured it in Startup.cs.
-        // However, we raise the warning to force them to suppress it explicitly if they have, or to 
-        // pass an explicit ICursorEncoder if they haven't. This fulfills SEC-1.
+        if (HasExplicitSecureCursorEncoder(invocation, context.CancellationToken))
+            return;
 
-        var diagnostic = Diagnostic.Create(Rule, invocation.Syntax.GetLocation());
-        context.ReportDiagnostic(diagnostic);
+        context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.Syntax.GetLocation()));
+    }
+
+    private static bool HasExplicitSecureCursorEncoder(IInvocationOperation invocation, CancellationToken cancellationToken)
+    {
+        if (HasSecureEncoderArgument(invocation.Arguments))
+            return true;
+
+        // Check receiver chain for Keyset(..., cursorEncoder: ...) or WithCursorEncoder(...)
+        var receiverOp = invocation.Instance;
+        if (receiverOp is null && invocation.TargetMethod.IsExtensionMethod)
+        {
+            receiverOp = invocation.Arguments[0].Value;
+        }
+
+        if (receiverOp is null || !AnalyzerHelpers.IsKeysetBuilderType(receiverOp.Type))
+            return false;
+
+        return HasSecureEncoderInKeysetChain(receiverOp, invocation.SemanticModel, invocation.Syntax.SpanStart, new HashSet<SyntaxNode>(), 0, cancellationToken);
+    }
+
+    private static bool HasSecureEncoderArgument(ImmutableArray<IArgumentOperation> arguments)
+    {
+        foreach (var arg in arguments)
+        {
+            if (arg.Parameter is null || !AnalyzerHelpers.IsCursorEncoderInterface(arg.Parameter.Type))
+                continue;
+
+            if (IsSecureEncoderOperation(arg.Value))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsSecureEncoderOperation(IOperation? value)
+    {
+        while (value is IConversionOperation conv)
+        {
+            value = conv.Operand;
+        }
+
+        if (value is null)
+            return false;
+
+        if (value is IDefaultValueOperation or ILiteralOperation)
+            return false;
+
+        if (value.ConstantValue.HasValue && value.ConstantValue.Value is null)
+            return false;
+
+        if (value is IObjectCreationOperation objCreation && AnalyzerHelpers.IsBase64CursorEncoderType(objCreation.Type))
+            return false;
+
+        if (AnalyzerHelpers.IsBase64CursorEncoderType(value.Type))
+            return false;
+
+        if (value is IPropertyReferenceOperation propRef && AnalyzerHelpers.IsHmacDevelopmentDefaultProperty(propRef.Property))
+            return false;
+
+        return true;
+    }
+
+    private static bool HasSecureEncoderInKeysetChain(
+        IOperation operation,
+        SemanticModel? semanticModel,
+        int siteSpanStart,
+        HashSet<SyntaxNode> visited,
+        int depth,
+        CancellationToken cancellationToken)
+    {
+        if (depth > 20)
+            return false;
+
+        var current = operation;
+        while (current is not null)
+        {
+            if (current is IConversionOperation conv)
+            {
+                current = conv.Operand;
+                continue;
+            }
+
+            if (!visited.Add(current.Syntax))
+                return false;
+
+            if (current is IInvocationOperation inv)
+            {
+                if (inv.TargetMethod.Name is "Keyset" or "WithCursorEncoder" && HasSecureEncoderArgument(inv.Arguments))
+                    return true;
+
+                current = inv.Instance ?? (inv.TargetMethod.IsExtensionMethod ? inv.Arguments[0].Value : null);
+            }
+            else if (current is IObjectCreationOperation obj && AnalyzerHelpers.IsKeysetBuilderType(obj.Type))
+            {
+                return HasSecureEncoderArgument(obj.Arguments);
+            }
+            else if (current is ILocalReferenceOperation localRef && semanticModel is not null)
+            {
+                var assignedExpr = AnalyzerHelpers.FindLatestAssignedExpressionBefore(
+                    localRef.Local,
+                    siteSpanStart,
+                    localRef.Syntax,
+                    semanticModel,
+                    cancellationToken);
+
+                if (assignedExpr is null)
+                    return false;
+
+                var assignedOp = semanticModel.GetOperation(assignedExpr, cancellationToken);
+                if (assignedOp is null)
+                    return false;
+
+                return HasSecureEncoderInKeysetChain(assignedOp, semanticModel, assignedExpr.SpanStart, visited, depth + 1, cancellationToken);
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 }
-
-

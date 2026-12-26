@@ -1,79 +1,63 @@
 # EricksonLopez.Pagination.SourceGenerators
 
-Roslyn source generator for Native AOT cursor decoders in the `EricksonLopez.Pagination` ecosystem.
+Roslyn Incremental Source Generators emitting zero-reflection Native AOT cursor decoders (`AddAotCursorDecoders()`, `PAG001` diagnostic) and `[GenerateFilterProvider]` filter implementations for `EricksonLopez.Pagination`, targeting `netstandard2.0`.
 
-## Overview
-
-By default, cursor pagination relies on runtime reflection to dynamically decode strings into strongly typed keys (e.g. `string` -> `int`). This reflection-based approach is **not compatible with Native AOT** publishing or aggressive trimming.
-
-This source generator solves that by intercepting calls to `ToCursorPagedListAsync` at compile time and generating zero-allocation, AOT-friendly parsers for your cursor types.
+> **Full Ecosystem Documentation:** [Repository README](https://github.com/ericksonlopezf/dotnet-pagination#readme) | [Official Docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | [Web Portal](https://ericksonlopez.dev/pagination)
 
 ## Installation
 
-Install the package into the project where you execute your queries:
+```bash
+dotnet add package EricksonLopez.Pagination.SourceGenerators
+```
 
 ```xml
-<PackageReference Include="EricksonLopez.Pagination.SourceGenerators" Version="2.0.0" />
+<PackageReference Include="EricksonLopez.Pagination.SourceGenerators" PrivateAssets="all" />
 ```
 
-*Note: The generator is a development dependency and will not be included as a runtime dependency in your published output.*
+## Quick Start
 
-## Usage
-
-### 1. Let the generator work
-Simply write your pagination queries normally. The analyzer will automatically detect which types are being used as cursor keys.
+Annotate filterable models with `[GenerateFilterProvider]` and call `AddAotCursorDecoders()` from the generated `EricksonLopez.Pagination.Generated` namespace during startup:
 
 ```csharp
-var paged = await dbContext.Users
-    .Keyset(new CursorPaginationParameters { After = "..." })
-    .Ascending(u => u.Id) // Id is int
-    .ToCursorPagedListAsync();
-```
-
-### 2. Register the decoders
-
-The source generator produces an extension method `AddAotCursorDecoders()` in the `EricksonLopez.Pagination.Generated` namespace. 
-You must call this during your application startup to inject the decoders into the DI container:
-
-```csharp
-using EricksonLopez.Pagination.Generated;
-
-var builder = WebApplication.CreateBuilder(args);
-
-// Register the AOT-safe decoders generated at compile time
-builder.Services.AddAotCursorDecoders();
-```
-
-## Filter Provider Generation (AOT-Safe Filtering)
-
-Decorate your entity models with `[GenerateFilterProvider]` to automatically generate compile-time, zero-reflection `IFilterProvider<TEntity>` implementations for Native AOT:
-
-```csharp
+using System;
+using System.Linq;
 using EricksonLopez.Pagination.Abstractions;
+using EricksonLopez.Pagination.Generated;
+using Microsoft.Extensions.DependencyInjection;
 
 [GenerateFilterProvider]
-public class Product
+public sealed class ProductEntity
 {
-    public int Id { get; set; }
+    public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
-    public double Price { get; set; }
-    public bool IsActive { get; set; }
+    public decimal Price { get; set; }
+}
+
+public static class PaginationAotSetup
+{
+    public static void Configure(IServiceCollection services)
+    {
+        services.AddAotCursorDecoders();
+    }
+
+    public static IQueryable<ProductEntity> FilterProducts(IQueryable<ProductEntity> query, string rawFilter)
+    {
+        var filter = FilterParameters.From(rawFilter);
+        var predicate = ProductEntityFilterProvider.Instance.Build(filter);
+        return predicate is null ? query : query.Where(predicate);
+    }
 }
 ```
 
-The generator emits `ProductFilterProvider` with a singleton `ProductFilterProvider.Instance` that translates `FilterParameters` strings (e.g. `"name~=Phone,price<=500"`) into strongly typed LINQ predicates without runtime reflection:
+## Key Types & Capabilities
 
-```csharp
-var filter = FilterParameters.From("name~=Phone,price<=500");
-var filteredQuery = dbContext.Products.ApplyFilter(ProductFilterProvider.Instance, filter);
-```
+| Type / Extension | Responsibility | Native AOT |
+|---|---|:---:|
+| `CursorDecoderGenerator` | Synthesizes compile-time `ICursorDecoderRegistry` decoders and `AddAotCursorDecoders()`; emits `PAG001` on unsupported key types | ✅ Tool |
+| `FilterProviderGenerator` | Synthesizes `IFilterProvider<T>` (`<Type>FilterProvider.Instance`) for types marked with `[GenerateFilterProvider]` | ✅ Tool |
 
-## Supported Types for Keyset Cursor Decoders
+## Diagnostics
 
-The source generator automatically provides decoders for:
-- Primitives (`int`, `long`, `string`, `DateTime`, `DateTimeOffset`, `Guid`)
-- Any `Enum`
-- Any type that implements `IParsable<T>` or `ISpanParsable<T>`
-- Any type with a `Parse(string)` or `TryParse(string, IFormatProvider, out T)` method
+### PAG001
 
-If you attempt to paginate by a custom struct that does not meet these criteria, you will receive compile-time warning `PAG001`.
+**Unsupported Cursor Key Type** (`DiagnosticSeverity.Error`) — Emitted when a cursor key type passed to `Keyset()` / `DecodeAfter<T>()` / `DecodeBefore<T>()` is not a built-in primitive/enum and does not implement `IParsable<T>` or expose a valid static `Parse` / `TryParse` method. Implement `IParsable<T>` (recommended for Native AOT) or add a public static `Parse`/`TryParse` method on the key type.

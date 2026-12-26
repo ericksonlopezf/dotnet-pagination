@@ -106,11 +106,7 @@ public class KeysetStreamingTests
             list.Add(item);
             if (list.Count == 12)
             {
-#if NET8_0_OR_GREATER
                 await cts.CancelAsync();
-#else
-                cts.Cancel();
-#endif
             }
         }
 

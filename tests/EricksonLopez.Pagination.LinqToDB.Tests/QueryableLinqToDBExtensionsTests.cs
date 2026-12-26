@@ -87,7 +87,7 @@ public sealed partial class QueryableLinqToDBExtensionsTests : IDisposable
 
     private TestDataConnection GetDatabase()
     {
-        var options = new DataOptions<TestDataConnection>(new DataOptions().UseSQLite(_connection.ConnectionString));
+        var options = new DataOptions<TestDataConnection>(new DataOptions().UseSQLiteMicrosoft(_connection.ConnectionString));
         var context = new TestDataConnection(options);
 
         // Create table and seed data
@@ -206,6 +206,61 @@ public sealed partial class QueryableLinqToDBExtensionsTests : IDisposable
         paged.Count.Should().Be(10);
         paged[0].Should().Be("Item 1");
         paged.HasNextPage.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ToPagedListAsync_SkipOverflow_ThrowsArgumentOutOfRangeException()
+    {
+        using var context = GetDatabase();
+        var query = context.Entities.OrderBy(e => e.Id);
+        var parameters = PaginationParameters.Create(page: 21476, pageSize: 100000);
+
+        Func<Task> act = async () => await query.ToPagedListAsync(parameters, countTotal: true, maxPageSize: 100000);
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task ToPagedListAsync_WithSelector_SkipOverflow_ThrowsArgumentOutOfRangeException()
+    {
+        using var context = GetDatabase();
+        var query = context.Entities.OrderBy(e => e.Id);
+        var parameters = PaginationParameters.Create(page: 21476, pageSize: 100000);
+
+        Func<Task> act = async () => await query.ToPagedListAsync(e => e.Name, parameters, countTotal: true, maxPageSize: 100000);
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task ToPagedListWithoutCountAsync_BothOverloads_ExecutesLookaheadProbe()
+    {
+        using var context = GetDatabase();
+        var query = context.Entities.OrderBy(e => e.Id);
+        var parameters = PaginationParameters.Create(1, 10);
+
+        var result = await query.ToPagedListWithoutCountAsync(parameters);
+        result.TotalCount.Should().BeNull();
+        result.Count.Should().Be(10);
+        result.HasNextPage.Should().BeTrue();
+
+        var projected = await query.ToPagedListWithoutCountAsync(x => x.Name, parameters);
+        projected.TotalCount.Should().BeNull();
+        projected.Count.Should().Be(10);
+        projected.HasNextPage.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ToPagedListAsync_BothOverloads_WithNullMaxPageSizeAndCustomOptions_UsesOptionsMaxPageSize()
+    {
+        using var context = GetDatabase();
+        var query = context.Entities.OrderBy(e => e.Id);
+        var parameters = PaginationParameters.Create(page: 1, pageSize: 20);
+        var options = new PaginationCoreOptions { MaxPageSize = 5 };
+
+        var paged = await query.ToPagedListAsync(parameters, countTotal: true, maxPageSize: null, options: options);
+        paged.Count.Should().Be(5);
+
+        var projected = await query.ToPagedListAsync(e => e.Name, parameters, countTotal: true, maxPageSize: null, options: options);
+        projected.Count.Should().Be(5);
     }
 }
 

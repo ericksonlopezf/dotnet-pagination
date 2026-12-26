@@ -1,11 +1,9 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 
 namespace EricksonLopez.Pagination;
 
-// Stryker disable all : OpenTelemetry instrumentation metrics
 /// <summary>
 /// Provides OpenTelemetry-compatible metrics instruments for pagination operations.
 /// </summary>
@@ -17,7 +15,7 @@ public static class PaginationMetrics
     public const string MeterName = "EricksonLopez.Pagination";
 
     /// <summary>
-    /// Represents the library meter instance used for metrics instrumentation.
+    /// Represents the library meter instance for metrics instrumentation.
     /// </summary>
     /// <remarks>
     /// The meter version is intentionally pinned to the API contract version ("1.2.0"), not the NuGet
@@ -62,10 +60,11 @@ public static class PaginationMetrics
     /// <summary>
     /// Records a cursor validation error metric.
     /// </summary>
-    /// <param name="errorType">The error category indicating the failure reason.</param>
+    /// <param name="errorType">The bounded error category indicating the failure reason.</param>
     public static void RecordCursorError(string errorType)
     {
-        CursorErrors.Add(1, new KeyValuePair<string, object?>("error.type", errorType));
+        if (CursorErrors.Enabled)
+            CursorErrors.Add(1, new KeyValuePair<string, object?>("error.type", errorType));
     }
 
     private const string StrategyTag = "pagination.strategy";
@@ -77,9 +76,12 @@ public static class PaginationMetrics
     /// <param name="pageSize">The requested page size.</param>
     public static void RecordOffsetQuery(int page, int pageSize)
     {
-        QueriesTotal.Add(1, new KeyValuePair<string, object?>(StrategyTag, "offset"));
-        PageSize.Record(pageSize, new KeyValuePair<string, object?>(StrategyTag, "offset"));
-        PageDepth.Record(page, new KeyValuePair<string, object?>(StrategyTag, "offset"));
+        if (QueriesTotal.Enabled)
+            QueriesTotal.Add(1, new KeyValuePair<string, object?>(StrategyTag, "offset"));
+        if (PageSize.Enabled)
+            PageSize.Record(pageSize, new KeyValuePair<string, object?>(StrategyTag, "offset"));
+        if (PageDepth.Enabled)
+            PageDepth.Record(page, new KeyValuePair<string, object?>(StrategyTag, "offset"));
     }
 
     /// <summary>
@@ -88,12 +90,9 @@ public static class PaginationMetrics
     /// <param name="pageSize">The requested page size.</param>
     public static void RecordKeysetQuery(int pageSize)
     {
-        QueriesTotal.Add(1, new KeyValuePair<string, object?>(StrategyTag, "keyset"));
-        PageSize.Record(pageSize, new KeyValuePair<string, object?>(StrategyTag, "keyset"));
+        if (QueriesTotal.Enabled)
+            QueriesTotal.Add(1, new KeyValuePair<string, object?>(StrategyTag, "keyset"));
+        if (PageSize.Enabled)
+            PageSize.Record(pageSize, new KeyValuePair<string, object?>(StrategyTag, "keyset"));
     }
-    // Stryker restore all
 }
-
-
-
-

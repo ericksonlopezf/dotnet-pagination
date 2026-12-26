@@ -78,7 +78,7 @@ public class QueryableExtensionsApproximateCountTests
     [Fact]
     public async Task ToPagedListAsync_UseApproximateCount_NotPostgres_ThrowsArgumentException()
     {
-        // FIX-14: useApproximateCount on a non-PostgreSQL provider now throws ArgumentException
+        // useApproximateCount on a non-PostgreSQL provider now throws ArgumentException
         // instead of silently falling back to exact count. This prevents callers from being
         // misled into thinking approximate counting is active when it isn't.
         var services = new ServiceCollection();

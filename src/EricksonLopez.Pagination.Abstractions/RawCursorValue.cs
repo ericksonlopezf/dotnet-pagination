@@ -18,7 +18,7 @@ public readonly struct RawCursorValue : System.IEquatable<RawCursorValue>
     public string Value { get; }
 
     /// <inheritdoc />
-    public bool Equals(RawCursorValue other) => Value == other.Value;
+    public bool Equals(RawCursorValue other) => string.Equals(Value, other.Value, System.StringComparison.Ordinal);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is RawCursorValue other && Equals(other);

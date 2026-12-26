@@ -15,13 +15,16 @@ public class PaginationCoreOptionsTests
 
         options.MaxPageSize.Should().Be(1000);
         options.DefaultPageSize.Should().Be(10);
+        options.MaxPropertyDepth.Should().Be(3);
         options.Cursor.Should().NotBeNull();
+        options.CursorDecoderRegistry.Should().BeNull();
         options.DeepOffsetWarningThreshold.Should().Be(1000);
         options.MaxFilterStringLength.Should().Be(1000);
         options.MaxFilterValueLength.Should().Be(200);
         options.MaxSortStringLength.Should().Be(500);
         options.MaxFilterComplexity.Should().Be(20);
-        options.AcceptLegacyCursors.Should().BeTrue();
+        options.AcceptLegacyCursors.Should().BeFalse();
+        options.AllowDevelopmentDefaultInProduction.Should().BeFalse();
     }
 
     [Fact]

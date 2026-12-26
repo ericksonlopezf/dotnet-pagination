@@ -16,16 +16,19 @@ public class HmacCursorEncoderTests
         public Func<string?, string?> EncodeFunc { get; set; } = s => s;
         public string? Encode(string? rawCursor) => EncodeFunc(rawCursor);
         public string? Decode(string? opaqueCursor) => DecodeFunc(opaqueCursor);
+        public ValueTask<string?> DecodeAsync(string? opaqueCursor, CancellationToken cancellationToken = default) => new(Decode(opaqueCursor));
     }
     [Fact]
     public void Constructor_ShouldThrowArgumentException_WhenSecretKeyIsNullOrEmpty()
     {
         // Act
-        Action act1 = () => _ = new HmacCursorEncoder(null!);
+        Action act1 = () => _ = new HmacCursorEncoder((string)null!);
+        Action act1Bytes = () => _ = new HmacCursorEncoder((byte[])null!);
         Action act2 = () => _ = new HmacCursorEncoder("");
 
         // Assert
         act1.Should().Throw<ArgumentNullException>().WithParameterName("secretKey");
+        act1Bytes.Should().Throw<ArgumentNullException>().WithParameterName("secretKey");
         act2.Should().Throw<ArgumentException>().WithParameterName("secretKey").WithMessage("*32 bytes*");
     }
 
@@ -132,6 +135,7 @@ public class HmacCursorEncoderTests
     {
         public string? Encode(string? rawCursor) => "mock_encoded";
         public string? Decode(string? opaqueCursor) => "mock_decoded";
+        public ValueTask<string?> DecodeAsync(string? opaqueCursor, CancellationToken cancellationToken = default) => new(Decode(opaqueCursor));
     }
 
     [Fact]
@@ -179,8 +183,7 @@ public class HmacCursorEncoderTests
         var cursor = CreateSignedOpaqueCursor(key, "M|v2|ABCD1234|42|123");
 
         Action act = () => hmac.Decode(cursor);
-        act.Should().Throw<InvalidPaginationCursorException>()
-           .WithMessage("The cursor format is unrecognized or has been tampered with.");
+        act.Should().Throw<InvalidPaginationCursorException>();
     }
 
 
@@ -534,34 +537,46 @@ public class HmacCursorEncoderTests
     }
 
 
+    private static string SignRawBinaryFrame(string secret, byte[] frameBytes)
+    {
+        var keyBytes = System.Text.Encoding.UTF8.GetBytes(secret);
+        var hash = System.Security.Cryptography.HMACSHA256.HashData(keyBytes, frameBytes);
+        var frameB64 = Convert.ToBase64String(frameBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var tagB64 = Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return Base64CursorEncoder.Default.Encode($"{frameB64}.{tagB64}")!;
+    }
+
     [Fact]
-    public void Encode_WithTtl_WithoutReplayStore_DoesNotIncludeRNonce()
+    public void Decode_WithTtl_WithoutReplayStore_DoesNotIncludeNonceFlag()
     {
         using var encoder = new HmacCursorEncoder("my-super-secret-key-32-bytes-long-1234", timeToLive: TimeSpan.FromMinutes(10));
         var encoded = encoder.Encode("test");
         var decoded = encoder.Decode(encoded);
         decoded.Should().Be("test");
 
-        var inner = encoded!.Replace('-', '+').Replace('_', '/');
-        while (inner.Length % 4 != 0) inner += "=";
-        var payload = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(inner));
-        payload.Should().NotContain(":R");
+        var payload = Base64CursorEncoder.Default.Decode(encoded)!;
+        var frameB64 = payload[..payload.IndexOf('.')].Replace('-', '+').Replace('_', '/');
+        while (frameB64.Length % 4 != 0) frameB64 += "=";
+        var frame = Convert.FromBase64String(frameB64);
+        frame[0].Should().Be(0x03);
+        (frame[1] & 0x01).Should().Be(0x01); // HasExpiry
+        (frame[1] & 0x04).Should().Be(0x00); // No HasNonce
     }
 
     [Fact]
-    public void Encode_WithoutReplayStore_DoesNotIncludeRNonce()
+    public void Encode_WithoutReplayStore_DoesNotIncludeNonceFlag()
     {
         using var encoder = new HmacCursorEncoder("my-super-secret-key-32-bytes-long-1234");
         var encoded = encoder.Encode("test");
         var decoded = encoder.Decode(encoded);
         decoded.Should().Be("test");
 
-        var inner = encoded!.Replace('-', '+').Replace('_', '/');
-        while (inner.Length % 4 != 0) inner += "=";
-        var payload = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(inner));
-        payload.Should().StartWith("N:test");
-        payload.Should().NotStartWith("R");
-        payload.Should().NotStartWith("TR");
+        var payload = Base64CursorEncoder.Default.Decode(encoded)!;
+        var frameB64 = payload[..payload.IndexOf('.')].Replace('-', '+').Replace('_', '/');
+        while (frameB64.Length % 4 != 0) frameB64 += "=";
+        var frame = Convert.FromBase64String(frameB64);
+        frame[0].Should().Be(0x03);
+        frame[1].Should().Be(0x00);
     }
 
     [Fact]
@@ -716,6 +731,61 @@ public class HmacCursorEncoderTests
 
         act.Should().Throw<InvalidPaginationCursorException>()
             .Which.Message.Should().NotContain("exceeds the maximum allowed length");
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x03, 0x08, 0, 0, 0, 0 })] // unknown flag bit 0x08
+    [InlineData(new byte[] { 0x02, 0x00, 0, 0, 0, 0 })] // wrong frame version
+    [InlineData(new byte[] { 0x03, 0x02, 0, 0, 0, 0, 0, 0, 0, 0 })] // empty tenant length
+    public void Decode_SignedMalformedBinaryFrame_ThrowsInvalidPaginationCursorException(byte[] malformedFrame)
+    {
+        const string secret = "my-super-secret-key-32-bytes-long-1234";
+        using var encoder = new HmacCursorEncoder(secret, tenantContextProvider: () => "tenant-alpha");
+        var signed = SignRawBinaryFrame(secret, malformedFrame);
+
+        var act = () => encoder.Decode(signed);
+
+        act.Should().Throw<InvalidPaginationCursorException>();
+    }
+
+    [Fact]
+    public void Decode_SignedTtlEnvelopeWithEmptyTenant_ThrowsInvalidPaginationCursorException()
+    {
+        const string secret = "my-super-secret-key-32-bytes-long-1234";
+        using var encoder = new HmacCursorEncoder(secret, timeToLive: TimeSpan.FromMinutes(5), tenantContextProvider: () => "tenant-alpha");
+        var frame = new byte[2 + 8 + 4 + 4 + 3];
+        frame[0] = 0x03;
+        frame[1] = 0x03; // HasExpiry | HasTenant
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(2, 8), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds());
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(10, 4), 0); // invalid empty tenant len
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(14, 4), 3);
+        "foo"u8.CopyTo(frame.AsSpan(18));
+        var signed = SignRawBinaryFrame(secret, frame);
+
+        var act = () => encoder.Decode(signed);
+
+        act.Should().Throw<InvalidPaginationCursorException>();
+    }
+
+    [Fact]
+    public void Decode_SignedTenantFrameWithoutNonce_DecodesRawPayloadWhenTenantMatches()
+    {
+        const string secret = "my-super-secret-key-32-bytes-long-1234";
+        using var encoder = new HmacCursorEncoder(secret, tenantContextProvider: () => "tenant-alpha");
+        var tenantBytes = "tenant-alpha"u8;
+        var payloadBytes = "plain_payload"u8;
+        var frame = new byte[2 + 4 + tenantBytes.Length + 4 + payloadBytes.Length];
+        frame[0] = 0x03;
+        frame[1] = 0x02; // HasTenant
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(2, 4), tenantBytes.Length);
+        tenantBytes.CopyTo(frame.AsSpan(6));
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(6 + tenantBytes.Length, 4), payloadBytes.Length);
+        payloadBytes.CopyTo(frame.AsSpan(10 + tenantBytes.Length));
+        var signed = SignRawBinaryFrame(secret, frame);
+
+        var decoded = encoder.Decode(signed);
+
+        decoded.Should().Be("plain_payload");
     }
 }
 

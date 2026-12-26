@@ -7,9 +7,8 @@ using Microsoft.AspNetCore.Http;
 
 namespace EricksonLopez.Pagination.AspNetCore;
 
-#if NET8_0_OR_GREATER
 /// <summary>
-/// Provides an exception handler that translates pagination cursor exceptions into HTTP 400 Bad Request responses.
+/// Provides an exception handler that translates pagination cursor exceptions into RFC 9457 ProblemDetails responses.
 /// </summary>
 public sealed class PaginationExceptionHandler : Microsoft.AspNetCore.Diagnostics.IExceptionHandler
 {
@@ -21,27 +20,49 @@ public sealed class PaginationExceptionHandler : Microsoft.AspNetCore.Diagnostic
             return false;
         }
 
-        httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+        int statusCode;
+        string title;
+        string typeUri;
+
+        if (cursorException is ExpiredPaginationCursorException)
+        {
+            statusCode = StatusCodes.Status410Gone;
+            title = "Expired Pagination Cursor";
+            typeUri = "https://tools.ietf.org/html/rfc9110#section-15.5.11";
+        }
+        else if (cursorException is ReplayedPaginationCursorException)
+        {
+            statusCode = StatusCodes.Status409Conflict;
+            title = "Replayed Pagination Cursor";
+            typeUri = "https://tools.ietf.org/html/rfc9110#section-15.5.10";
+        }
+        else
+        {
+            statusCode = StatusCodes.Status400BadRequest;
+            title = "Invalid Pagination Cursor";
+            typeUri = "https://tools.ietf.org/html/rfc9110#section-15.5.1";
+        }
 
         var problemDetails = new Microsoft.AspNetCore.Mvc.ProblemDetails
         {
-            Status = StatusCodes.Status400BadRequest,
-            Title = "Invalid Pagination Cursor",
+            Status = statusCode,
+            Title = title,
             Detail = cursorException.Message,
-            Type = "https://tools.ietf.org/html/rfc7231#section-6.5.1"
+            Type = typeUri
         };
         problemDetails.Extensions["cursor"] = cursorException.OpaqueCursor;
 
         var response = httpContext.Response;
-        response.StatusCode = StatusCodes.Status400BadRequest;
-#pragma warning disable IL2026, IL3050 // JSON serialization and deserialization might require types that cannot be statically analyzed. ProblemDetails is usually supported.
-        await response.WriteAsJsonAsync(problemDetails, cancellationToken).ConfigureAwait(false);
-#pragma warning restore IL2026, IL3050
+        response.StatusCode = statusCode;
+        await response.WriteAsJsonAsync(
+            problemDetails,
+            PaginationJsonSerializerContext.Default.ProblemDetails,
+            contentType: "application/problem+json",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
 
         return true;
     }
 }
-#endif
 
 
 

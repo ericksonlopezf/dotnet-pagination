@@ -36,7 +36,7 @@ The original methods (`ToPagedListAsync` with `countTotal: false` and `SplitKeys
 ## Consequences
 
 ### Positive
-- **100% Documentation Compilability**: All code snippets in `README.md`, `ROADMAP.md`, `features.md`, and `cookbook.md` compile and run seamlessly.
+- **100% Documentation Compilability**: All code snippets in `README.md`, `ROADMAP.md`, `features.md`, and `cookbook.md` compile and run cleanly.
 - **Superior Developer Ergonomics**: Explicit intent in code (`ToPagedListWithoutCountAsync`) without needing to remember boolean flag defaults.
 - **Zero Breaking Changes**: Existing code calling `SplitKeysetPartitionsAsync` or `ToPagedListAsync(countTotal: false)` continues to function identically.
 

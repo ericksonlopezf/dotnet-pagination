@@ -14,6 +14,8 @@ public sealed class PlainTextCursorEncoder : ICursorEncoder
 {
     public string? Encode(string? rawCursor) => rawCursor;
     public string? Decode(string? opaqueCursor) => opaqueCursor;
+    public ValueTask<string?> DecodeAsync(string? opaqueCursor, CancellationToken cancellationToken = default)
+        => new(opaqueCursor);
 }
 ```
 

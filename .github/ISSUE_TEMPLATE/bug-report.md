@@ -13,7 +13,7 @@ A clear and concise description of what the bug is.
 **Affected Package & Version**
 - Package: [e.g. `EricksonLopez.Pagination.EntityFrameworkCore`]
 - Version: [e.g. `1.0.0`]
-- Target Framework: [e.g. `net8.0`, `net9.0`, `net10.0`]
+- Target Framework: [e.g. `net10.0`]
 - Database Engine: [e.g. PostgreSQL, SQL Server, SQLite, MySQL, MongoDB, Cosmos DB, N/A]
 
 **To Reproduce**

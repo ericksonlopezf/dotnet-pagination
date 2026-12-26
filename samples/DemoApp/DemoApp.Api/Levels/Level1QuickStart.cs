@@ -14,12 +14,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 1 — Quick Start.
-/// Demonstrates basic offset pagination using <c>ToPagedListAsync</c> and <c>ToPagedResponse</c>.
-/// This level requires only two lines of business code: <c>.OrderBy().ToPagedListAsync()</c>
-/// and <c>.ToPagedResponse()</c> to obtain a complete paginated JSON response.
-/// </summary>
 public static class Level1QuickStart
 {
     public static void MapLevel1Endpoints(this IEndpointRouteBuilder app)

@@ -13,9 +13,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DemoApp.Infrastructure;
 
-/// <summary>
-/// Result of a single pagination strategy benchmark run.
-/// </summary>
 public sealed record BenchmarkResult
 {
     /// <summary>Strategy identifier, e.g. "offset+count", "offset-no-count", "keyset-forward".</summary>
@@ -34,43 +31,15 @@ public sealed record BenchmarkResult
     public string PageInfo { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// Benchmark service that compares offset vs keyset pagination strategies side-by-side.
-/// </summary>
-/// <remarks>
-/// <para>
-/// This is a <b>wall-clock benchmark</b> for demonstration purposes — not a microbenchmark.
-/// It measures real query times against the configured database, giving a realistic picture
-/// of performance differences at the chosen page depth. For microbenchmarking (allocations,
-/// CPU cycles) use BenchmarkDotNet in a dedicated console project.
-/// </para>
-/// <para>
-/// <b>How to read the results</b>: At shallow pages (page 1-2) offset and keyset perform
-/// similarly. At deep pages, keyset time remains constant while offset degrades linearly.
-/// The COUNT(*) query in offset+count mode is the most expensive operation on large tables.
-/// </para>
-/// </remarks>
 public sealed class PaginationBenchmarkService
 {
     private readonly ApplicationDbContext _context;
 
-    /// <summary>Initializes the benchmark service with a database context.</summary>
     public PaginationBenchmarkService(ApplicationDbContext context)
     {
         _context = context;
     }
 
-    /// <summary>
-    /// Runs all pagination strategies against the Products table and returns timing results.
-    /// </summary>
-    /// <param name="pageSize">Number of items per page.</param>
-    /// <param name="targetPage">Target page number for offset strategies (deep pages show largest difference).</param>
-    /// <param name="cursorId">
-    /// The Product.Id to use as the keyset cursor for forward traversal.
-    /// Use <see langword="null"/> for the first page.
-    /// </param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>One <see cref="BenchmarkResult"/> per strategy.</returns>
     public async Task<IReadOnlyList<BenchmarkResult>> RunAsync(
         int pageSize = 20,
         int targetPage = 1,

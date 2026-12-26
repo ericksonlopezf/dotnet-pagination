@@ -24,13 +24,17 @@ group.MapGet("/products/cqrs", async (
 
 ### Application Query Handler
 ```csharp
-public sealed class GetProductsHandler : IRequestHandler<GetProductsQuery, IPagedList<Product>>
+using EricksonLopez.Mediator;
+using EricksonLopez.Pagination;
+using EricksonLopez.Pagination.EntityFrameworkCore;
+
+public sealed class GetProductsHandler : IQueryHandler<GetProductsQuery, IPagedList<Product>>
 {
     private readonly ApplicationDbContext _db;
 
     public GetProductsHandler(ApplicationDbContext db) => _db = db;
 
-    public async Task<IPagedList<Product>> Handle(GetProductsQuery request, CancellationToken cancellationToken)
+    public async ValueTask<IPagedList<Product>> Handle(GetProductsQuery request, CancellationToken cancellationToken)
     {
         return await _db.Products
             .OrderBy(p => p.Id)

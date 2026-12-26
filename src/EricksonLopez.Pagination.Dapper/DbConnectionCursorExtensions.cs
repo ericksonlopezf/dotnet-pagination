@@ -44,7 +44,7 @@ public static class DbConnectionCursorExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the cursor-paginated list.
     /// </returns>
-    /// <exception cref="InvalidOperationException">The cursor value cannot be converted to <typeparamref name="TKey"/></exception>
+    /// <exception cref="InvalidOperationException">The cursor value cannot be converted to <typeparamref name="TKey"/>.</exception>
     public static async Task<ICursorPagedList<T>> ToCursorPagedListAsync<T, TKey>(
         this IDbConnection connection,
         string sql,
@@ -64,36 +64,33 @@ public static class DbConnectionCursorExtensions
         CancellationToken cancellationToken = default)
     {
 
-        // Stryker disable once all : Default factory fallback
         factory ??= DefaultPagedListFactory.Instance;
         var dynParams = new DynamicParameters(param);
         var actualMaxPageSize = maxPageSize ?? PaginationSettings.MaxPageSize;
         var pageSize = System.Math.Min(parameters.GetPageSize(defaultPageSize), actualMaxPageSize);
-        dynParams.Add("@__Pagination_Limit__", pageSize + 1);
+        dynParams.Add("__Pagination_Limit__", pageSize == int.MaxValue ? int.MaxValue : pageSize + 1);
 
-        var isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
+        var isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
 
         var encoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
 
         object? afterVal = null;
         if (!string.IsNullOrEmpty(parameters.After))
         {
-            afterVal = DecodeCursor(parameters.After, encoder, cursorDecoder, decoderRegistry);
+            afterVal = await DecodeCursorAsync(parameters.After, encoder, cursorDecoder, decoderRegistry, cancellationToken).ConfigureAwait(false);
         }
 
         object? beforeVal = null;
         if (!string.IsNullOrEmpty(parameters.Before))
         {
-            beforeVal = DecodeCursor(parameters.Before, encoder, cursorDecoder, decoderRegistry);
+            beforeVal = await DecodeCursorAsync(parameters.Before, encoder, cursorDecoder, decoderRegistry, cancellationToken).ConfigureAwait(false);
         }
 
-        dynParams.Add("@Cursor", isBackward ? beforeVal : afterVal);
+        dynParams.Add("Cursor", NormalizeCursorParameterForConnection(connection, isBackward ? beforeVal : afterVal));
 
-        // Stryker disable once boolean
         var items = await connection.QueryAsync<T>(
             new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
-// Stryker disable once boolean
-.ConfigureAwait(false);
+            .ConfigureAwait(false);
 
         // Dapper.AsList() uses Dapper's internal knowledge of the collection type to avoid a
         // redundant ToList() copy. This is safer than `items as List<T> ?? items.ToList()`
@@ -119,17 +116,17 @@ public static class DbConnectionCursorExtensions
             }
 
             hasPreviousPage = hasMore;
-            hasNextPage = parameters.Before != null;
+            hasNextPage = !string.IsNullOrEmpty(parameters.Before);
         }
         else
         {
-            hasPreviousPage = parameters.After != null;
+            hasPreviousPage = !string.IsNullOrEmpty(parameters.After);
             hasNextPage = hasMore;
         }
 
         // Variables computed above
-        var startCursor = list.Count > 0 ? encoder.Encode(keySelector(list[0])?.ToString()) : null;
-        var endCursor = list.Count > 0 ? encoder.Encode(keySelector(list[list.Count - 1])?.ToString()) : null;
+        var startCursor = list.Count > 0 ? encoder.Encode(FormatNullableCursorKey(keySelector(list[0]))) : null;
+        var endCursor = list.Count > 0 ? encoder.Encode(FormatNullableCursorKey(keySelector(list[list.Count - 1]))) : null;
 
         return factory.CreateCursorPagedList(list, null, startCursor, endCursor, hasPreviousPage, hasNextPage);
     }
@@ -159,6 +156,7 @@ public static class DbConnectionCursorExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the cursor-paginated list.
     /// </returns>
+    /// <exception cref="InvalidOperationException">The composite cursor cannot be decoded or parsed.</exception>
     public static async Task<ICursorPagedList<T>> ToCursorPagedListAsync<T, TKey1, TKey2>(
         this IDbConnection connection,
         string sql,
@@ -177,58 +175,55 @@ public static class DbConnectionCursorExtensions
         CancellationToken cancellationToken = default)
     {
 
-        // Stryker disable once all : Default factory fallback
         factory ??= DefaultPagedListFactory.Instance;
         var dynParams = new DynamicParameters(param);
         var actualMaxPageSize = maxPageSize ?? PaginationSettings.MaxPageSize;
         var pageSize = System.Math.Min(parameters.GetPageSize(defaultPageSize), actualMaxPageSize);
-        dynParams.Add("@__Pagination_Limit__", pageSize + 1);
+        dynParams.Add("__Pagination_Limit__", pageSize == int.MaxValue ? int.MaxValue : pageSize + 1);
 
-        var isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
+        var isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
         var encoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
 
         if (isBackward)
         {
-            if (parameters.Before != null)
+            if (!string.IsNullOrEmpty(parameters.Before))
             {
-                var decoded = DecodeCompositeCursor(parameters.Before, encoder, cursorDecoder);
-                dynParams.Add("@Cursor1", decoded.Item1);
-                dynParams.Add("@Cursor2", decoded.Item2);
+                var decoded = await DecodeCompositeCursorAsync(parameters.Before, encoder, cursorDecoder, cancellationToken).ConfigureAwait(false);
+                dynParams.Add("Cursor1", NormalizeCursorParameterForConnection(connection, decoded.Item1));
+                dynParams.Add("Cursor2", NormalizeCursorParameterForConnection(connection, decoded.Item2));
             }
             else
             {
-                dynParams.Add("@Cursor1", null);
-                dynParams.Add("@Cursor2", null);
+                dynParams.Add("Cursor1", null);
+                dynParams.Add("Cursor2", null);
             }
         }
         else
         {
-            if (parameters.After != null)
+            if (!string.IsNullOrEmpty(parameters.After))
             {
-                var decoded = DecodeCompositeCursor(parameters.After, encoder, cursorDecoder);
-                dynParams.Add("@Cursor1", decoded.Item1);
-                dynParams.Add("@Cursor2", decoded.Item2);
+                var decoded = await DecodeCompositeCursorAsync(parameters.After, encoder, cursorDecoder, cancellationToken).ConfigureAwait(false);
+                dynParams.Add("Cursor1", NormalizeCursorParameterForConnection(connection, decoded.Item1));
+                dynParams.Add("Cursor2", NormalizeCursorParameterForConnection(connection, decoded.Item2));
             }
             else
             {
-                dynParams.Add("@Cursor1", null);
-                dynParams.Add("@Cursor2", null);
+                dynParams.Add("Cursor1", null);
+                dynParams.Add("Cursor2", null);
             }
         }
 
-        // Stryker disable once boolean
         var items = await connection.QueryAsync<T>(
             new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
-// Stryker disable once boolean
-.ConfigureAwait(false);
+            .ConfigureAwait(false);
 
         var list = items.AsList();
         var hasMore = list.Count > pageSize;
         if (hasMore) list.RemoveAt(list.Count - 1);
         if (isBackward && autoReverse) list.Reverse();
 
-        var hasPreviousPage = isBackward ? hasMore : parameters.After != null;
-        var hasNextPage = isBackward ? parameters.Before != null : hasMore;
+        var hasPreviousPage = isBackward ? hasMore : !string.IsNullOrEmpty(parameters.After);
+        var hasNextPage = isBackward ? !string.IsNullOrEmpty(parameters.Before) : hasMore;
 
         string? startCursor = null;
         string? endCursor = null;
@@ -237,14 +232,10 @@ public static class DbConnectionCursorExtensions
         {
             var firstKeys = keySelector(list[0]);
             var lastKeys = keySelector(list[^1]);
-            // Stryker disable once all : Composite cursor serialization delimiter escaping
-            var firstK1 = (firstKeys.Item1?.ToString() ?? "").Replace("%", "%25").Replace("|", "%7C");
-            // Stryker disable once all : Composite cursor serialization delimiter escaping
-            var firstK2 = (firstKeys.Item2?.ToString() ?? "").Replace("%", "%25").Replace("|", "%7C");
-            // Stryker disable once all : Composite cursor serialization delimiter escaping
-            var lastK1 = (lastKeys.Item1?.ToString() ?? "").Replace("%", "%25").Replace("|", "%7C");
-            // Stryker disable once all : Composite cursor serialization delimiter escaping
-            var lastK2 = (lastKeys.Item2?.ToString() ?? "").Replace("%", "%25").Replace("|", "%7C");
+            var firstK1 = FormatCursorKey(firstKeys.Item1).Replace("%", "%25").Replace("|", "%7C");
+            var firstK2 = FormatCursorKey(firstKeys.Item2).Replace("%", "%25").Replace("|", "%7C");
+            var lastK1 = FormatCursorKey(lastKeys.Item1).Replace("%", "%25").Replace("|", "%7C");
+            var lastK2 = FormatCursorKey(lastKeys.Item2).Replace("%", "%25").Replace("|", "%7C");
             startCursor = encoder.Encode($"{firstK1}|{firstK2}");
             endCursor = encoder.Encode($"{lastK1}|{lastK2}");
         }
@@ -272,7 +263,7 @@ public static class DbConnectionCursorExtensions
     /// <param name="decoderRegistry">An optional registry for AOT decoders.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An async stream yielding entities sequentially.</returns>
-    /// <exception cref="InvalidOperationException">Backward pagination is requested for streaming</exception>
+    /// <exception cref="InvalidOperationException">Backward pagination is requested for streaming, or the cursor cannot be decoded.</exception>
     public static async IAsyncEnumerable<T> ToCursorPagedAsyncEnumerable<T, TKey>(
         this IDbConnection connection,
         string sql,
@@ -288,19 +279,16 @@ public static class DbConnectionCursorExtensions
         ICursorEncoder? cursorEncoder = null,
         ICursorDecoderRegistry? decoderRegistry = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
     {
         var dynParams = new DynamicParameters(param);
         var actualMaxPageSize = maxPageSize ?? PaginationSettings.MaxPageSize;
         var pageSize = System.Math.Min(parameters.GetPageSize(defaultPageSize), actualMaxPageSize);
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-        dynParams.Add("@__Pagination_Limit__", pageSize);
+        dynParams.Add("__Pagination_Limit__", pageSize);
 
-        var isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
+        var isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
         if (isBackward)
         {
             throw new InvalidOperationException("Streaming is not supported when paginating backwards because it requires materializing the result set to reverse it.");
-            // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         }
 
         var encoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
@@ -308,10 +296,10 @@ public static class DbConnectionCursorExtensions
         object? afterVal = null;
         if (!string.IsNullOrEmpty(parameters.After))
         {
-            afterVal = DecodeCursor(parameters.After, encoder, cursorDecoder, decoderRegistry);
+            afterVal = await DecodeCursorAsync(parameters.After, encoder, cursorDecoder, decoderRegistry, cancellationToken).ConfigureAwait(false);
         }
 
-        dynParams.Add("@Cursor", afterVal);
+        dynParams.Add("Cursor", NormalizeCursorParameterForConnection(connection, afterVal));
 
         using var reader = await connection.ExecuteReaderAsync(
             new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
@@ -326,11 +314,16 @@ public static class DbConnectionCursorExtensions
         }
     }
 
-    // ─── Helpers ──────────────────────────────────────────────────────────────
+    // Helpers
 
-    private static TKey DecodeCursor<TKey>(string encodedCursor, ICursorEncoder encoder, Func<string, TKey>? cursorDecoder, ICursorDecoderRegistry? decoderRegistry)
+    private static async Task<TKey> DecodeCursorAsync<TKey>(
+        string encodedCursor,
+        ICursorEncoder encoder,
+        Func<string, TKey>? cursorDecoder,
+        ICursorDecoderRegistry? decoderRegistry,
+        CancellationToken cancellationToken)
     {
-        var decoded = encoder.Decode(encodedCursor);
+        var decoded = await encoder.DecodeAsync(encodedCursor, cancellationToken).ConfigureAwait(false);
         if (decoded is null)
         {
             throw new InvalidOperationException(
@@ -338,7 +331,6 @@ public static class DbConnectionCursorExtensions
                 "Ensure the cursor was produced by this library and has not been tampered with.");
         }
 
-        // Stryker disable all : The custom decoders here can fallback to the default coercer which behaves identically for standard types, creating equivalent mutants.
         if (cursorDecoder is not null)
         {
             return cursorDecoder(decoded);
@@ -348,32 +340,17 @@ public static class DbConnectionCursorExtensions
         {
             return registeredDecoder(decoded);
         }
-        // Stryker restore all
 
-        try
-        {
-            // Stryker disable equality
-            if (typeof(TKey) == typeof(int) && int.TryParse(decoded, CultureInfo.InvariantCulture, out var intResult)) return Unsafe.As<int, TKey>(ref intResult);
-            if (typeof(TKey) == typeof(long) && long.TryParse(decoded, CultureInfo.InvariantCulture, out var longResult)) return Unsafe.As<long, TKey>(ref longResult);
-            if (typeof(TKey) == typeof(Guid) && Guid.TryParse(decoded, out var guidResult)) return Unsafe.As<Guid, TKey>(ref guidResult);
-            if (typeof(TKey) == typeof(string)) return Unsafe.As<string, TKey>(ref decoded);
-            // Stryker restore equality
-
-            return (TKey)Convert.ChangeType(decoded, typeof(TKey), CultureInfo.InvariantCulture);
-        }
-        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
-        {
-            throw new InvalidOperationException(
-                $"Could not convert the decoded cursor value '{decoded}' to type '{typeof(TKey).Name}'. " +
-                $"Provide a '{nameof(cursorDecoder)}' delegate for types that require custom parsing " +
-                $"(e.g., DateTimeOffset, complex composite keys).",
-                ex);
-        }
+        return ParseCursorValue<TKey>(decoded, nameof(cursorDecoder));
     }
 
-    private static (TKey1, TKey2) DecodeCompositeCursor<TKey1, TKey2>(string encodedCursor, ICursorEncoder encoder, Func<string, (TKey1, TKey2)>? cursorDecoder)
+    private static async Task<(TKey1, TKey2)> DecodeCompositeCursorAsync<TKey1, TKey2>(
+        string encodedCursor,
+        ICursorEncoder encoder,
+        Func<string, (TKey1, TKey2)>? cursorDecoder,
+        CancellationToken cancellationToken)
     {
-        var decoded = encoder.Decode(encodedCursor);
+        var decoded = await encoder.DecodeAsync(encodedCursor, cancellationToken).ConfigureAwait(false);
         if (decoded is null)
         {
             throw new InvalidOperationException($"The cursor value '{encodedCursor}' could not be decoded.");
@@ -388,19 +365,74 @@ public static class DbConnectionCursorExtensions
         if (parts.Length != 2)
         {
             throw new InvalidOperationException($"Expected 2 parts in composite cursor, got {parts.Length}.");
-            // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         }
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
 
-        // Stryker disable once all : Composite cursor delimiter unescaping
-        var p1 = parts[0].Replace("%7C", "|").Replace("%25", "%");
-        // Stryker disable once all : Composite cursor delimiter unescaping
-        var p2 = parts[1].Replace("%7C", "|").Replace("%25", "%");
+        var p1 = parts[0].Replace("%7C", "|", StringComparison.OrdinalIgnoreCase).Replace("%25", "%", StringComparison.OrdinalIgnoreCase);
+        var p2 = parts[1].Replace("%7C", "|", StringComparison.OrdinalIgnoreCase).Replace("%25", "%", StringComparison.OrdinalIgnoreCase);
 
-        var k1 = (TKey1)Convert.ChangeType(p1, typeof(TKey1), CultureInfo.InvariantCulture);
-        var k2 = (TKey2)Convert.ChangeType(p2, typeof(TKey2), CultureInfo.InvariantCulture);
+        var k1 = ParseCursorValue<TKey1>(p1, nameof(cursorDecoder));
+        var k2 = ParseCursorValue<TKey2>(p2, nameof(cursorDecoder));
 
         return (k1, k2);
+    }
+
+    private static object? NormalizeCursorParameterForConnection(IDbConnection connection, object? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (connection.GetType().Name.Contains("Sqlite", StringComparison.OrdinalIgnoreCase))
+        {
+            if (value is DateTime dt)
+            {
+                var normalized = dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt;
+                return normalized.ToString("O", CultureInfo.InvariantCulture);
+            }
+            if (value is DateTimeOffset dto) return dto.ToString("O", CultureInfo.InvariantCulture);
+        }
+
+        return value;
+    }
+
+    private static string? FormatNullableCursorKey<TKey>(TKey key) => key is null ? null : FormatCursorKey(key);
+
+    private static string FormatCursorKey<TKey>(TKey key) => key switch
+    {
+        DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
+        DateTimeOffset dto => dto.ToString("O", CultureInfo.InvariantCulture),
+        DateOnly dateOnly => dateOnly.ToString("O", CultureInfo.InvariantCulture),
+        TimeOnly timeOnly => timeOnly.ToString("O", CultureInfo.InvariantCulture),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => key?.ToString() ?? string.Empty
+    };
+
+    private static TKey ParseCursorValue<TKey>(string raw, string decoderParamName)
+    {
+        try
+        {
+            if (typeof(TKey) == typeof(int) && int.TryParse(raw, CultureInfo.InvariantCulture, out var intResult)) return Unsafe.As<int, TKey>(ref intResult);
+            if (typeof(TKey) == typeof(long) && long.TryParse(raw, CultureInfo.InvariantCulture, out var longResult)) return Unsafe.As<long, TKey>(ref longResult);
+            if (typeof(TKey) == typeof(Guid) && Guid.TryParse(raw, out var guidResult)) return Unsafe.As<Guid, TKey>(ref guidResult);
+            if (typeof(TKey) == typeof(DateTimeOffset) && DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dtoResult)) return Unsafe.As<DateTimeOffset, TKey>(ref dtoResult);
+            if (typeof(TKey) == typeof(DateTime) && DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dtResult)) return Unsafe.As<DateTime, TKey>(ref dtResult);
+            if (typeof(TKey) == typeof(DateOnly) && DateOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateResult)) return Unsafe.As<DateOnly, TKey>(ref dateResult);
+            if (typeof(TKey) == typeof(TimeOnly) && TimeOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var timeResult)) return Unsafe.As<TimeOnly, TKey>(ref timeResult);
+            if (typeof(TKey) == typeof(TimeSpan) && TimeSpan.TryParse(raw, CultureInfo.InvariantCulture, out var tsResult)) return Unsafe.As<TimeSpan, TKey>(ref tsResult);
+            if (typeof(TKey).IsEnum) return (TKey)Enum.Parse(typeof(TKey), raw, ignoreCase: true);
+            if (typeof(TKey) == typeof(string)) return Unsafe.As<string, TKey>(ref raw);
+
+            return (TKey)Convert.ChangeType(raw, typeof(TKey), CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException or ArgumentException)
+        {
+            throw new InvalidOperationException(
+                $"Could not convert the decoded cursor value '{raw}' to type '{typeof(TKey).Name}'. " +
+                $"Provide a '{decoderParamName}' delegate for types that require custom parsing " +
+                $"(e.g., DateTimeOffset, complex composite keys).",
+                ex);
+        }
     }
     /// <summary>
     /// Streams all records matching the query sequentially by automatically paginating through keyset chunks.
@@ -421,7 +453,8 @@ public static class DbConnectionCursorExtensions
     /// <param name="decoderRegistry">An optional registry for AOT decoders.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An async stream yielding entities sequentially across all chunks.</returns>
-    /// <exception cref="InvalidOperationException">Backward pagination is requested for streaming</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="chunkSize"/> is less than or equal to zero.</exception>
+    /// <exception cref="InvalidOperationException">Backward pagination is requested for streaming, the cursor cannot be decoded, or the batch boundary key fails to advance.</exception>
     public static async IAsyncEnumerable<T> ToStreamingAsyncEnumerable<T, TKey>(
         this IDbConnection connection,
         string sql,
@@ -437,25 +470,28 @@ public static class DbConnectionCursorExtensions
         ICursorDecoderRegistry? decoderRegistry = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSize);
         var encoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
         var dynParams = new DynamicParameters(param);
-        dynParams.Add("@__Pagination_Limit__", chunkSize);
+        dynParams.Add("__Pagination_Limit__", chunkSize);
 
-        var isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
+        var isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
         if (isBackward)
         {
             throw new InvalidOperationException("Streaming is not supported when paginating backwards.");
         }
 
         object? currentCursorVal = null;
+        bool hasCurrentCursor = false;
         if (!string.IsNullOrEmpty(parameters.After))
         {
-            currentCursorVal = DecodeCursor(parameters.After, encoder, cursorDecoder, decoderRegistry);
+            currentCursorVal = await DecodeCursorAsync(parameters.After, encoder, cursorDecoder, decoderRegistry, cancellationToken).ConfigureAwait(false);
+            hasCurrentCursor = true;
         }
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            dynParams.Add("@Cursor", currentCursorVal);
+            dynParams.Add("Cursor", NormalizeCursorParameterForConnection(connection, currentCursorVal));
 
             var items = await connection.QueryAsync<T>(
                 new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
@@ -473,7 +509,14 @@ public static class DbConnectionCursorExtensions
             }
 
             var lastItem = list[list.Count - 1];
-            currentCursorVal = keySelector(lastItem);
+            object? nextCursorVal = keySelector(lastItem);
+            if (hasCurrentCursor && Equals(currentCursorVal, nextCursorVal))
+            {
+                throw new InvalidOperationException(
+                    "Keyset streaming stalled because the batch boundary cursor key did not advance. Ensure the ORDER BY includes a unique tie-breaker column.");
+            }
+            currentCursorVal = nextCursorVal;
+            hasCurrentCursor = true;
         }
     }
 
@@ -498,7 +541,8 @@ public static class DbConnectionCursorExtensions
     /// <param name="decoderRegistry">An optional registry for AOT decoders.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An async stream yielding entities sequentially across all chunks.</returns>
-    /// <exception cref="InvalidOperationException">Backward pagination is requested for streaming</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="chunkSize"/> is less than or equal to zero.</exception>
+    /// <exception cref="InvalidOperationException">Backward pagination is requested for streaming, the composite cursor cannot be decoded, or the batch boundary keys fail to advance.</exception>
     public static async IAsyncEnumerable<T> ToStreamingAsyncEnumerable<T, TKey1, TKey2>(
         this IDbConnection connection,
         string sql,
@@ -515,11 +559,12 @@ public static class DbConnectionCursorExtensions
         ICursorDecoderRegistry? decoderRegistry = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSize);
         var encoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
         var dynParams = new DynamicParameters(param);
-        dynParams.Add("@__Pagination_Limit__", chunkSize);
+        dynParams.Add("__Pagination_Limit__", chunkSize);
 
-        var isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
+        var isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
         if (isBackward)
         {
             throw new InvalidOperationException("Streaming is not supported when paginating backwards.");
@@ -527,18 +572,20 @@ public static class DbConnectionCursorExtensions
 
         object? cursor1Val = null;
         object? cursor2Val = null;
+        bool hasCurrentCursor = false;
 
         if (!string.IsNullOrEmpty(parameters.After))
         {
-            var tuple = DecodeCursor(parameters.After, encoder, cursorDecoder, decoderRegistry);
+            var tuple = await DecodeCompositeCursorAsync(parameters.After, encoder, cursorDecoder, cancellationToken).ConfigureAwait(false);
             cursor1Val = tuple.Item1;
             cursor2Val = tuple.Item2;
+            hasCurrentCursor = true;
         }
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            dynParams.Add("@Cursor1", cursor1Val);
-            dynParams.Add("@Cursor2", cursor2Val);
+            dynParams.Add("Cursor1", NormalizeCursorParameterForConnection(connection, cursor1Val));
+            dynParams.Add("Cursor2", NormalizeCursorParameterForConnection(connection, cursor2Val));
 
             var items = await connection.QueryAsync<T>(
                 new CommandDefinition(sql, dynParams, transaction, commandTimeout, commandType, cancellationToken: cancellationToken))
@@ -556,8 +603,16 @@ public static class DbConnectionCursorExtensions
             }
 
             var lastItem = list[list.Count - 1];
-            cursor1Val = key1Selector(lastItem);
-            cursor2Val = key2Selector(lastItem);
+            object? nextK1 = key1Selector(lastItem);
+            object? nextK2 = key2Selector(lastItem);
+            if (hasCurrentCursor && Equals(cursor1Val, nextK1) && Equals(cursor2Val, nextK2))
+            {
+                throw new InvalidOperationException(
+                    "Keyset streaming stalled because the batch boundary composite cursor keys did not advance. Ensure the ORDER BY includes a unique tie-breaker column.");
+            }
+            cursor1Val = nextK1;
+            cursor2Val = nextK2;
+            hasCurrentCursor = true;
         }
     }
 }

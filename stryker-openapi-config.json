@@ -2,7 +2,7 @@
   "stryker-config": {
     "project": "EricksonLopez.Pagination.OpenApi.csproj",
     "test-projects": [
-      "EricksonLopez.Pagination.OpenApi.Tests.csproj"
+      "tests/EricksonLopez.Pagination.OpenApi.Tests/EricksonLopez.Pagination.OpenApi.Tests.csproj"
     ],
     "mutate": [
       "**/*.cs",

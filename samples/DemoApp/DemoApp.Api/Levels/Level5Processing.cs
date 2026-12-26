@@ -14,18 +14,13 @@ using Microsoft.AspNetCore.Routing;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 5 — Processing.
-/// Demonstrates: ToPagedAsyncEnumerable (streaming offset), ToPagedListBatchedAsync (batch processing),
-/// and Keyset ToPagedAsyncEnumerable (streaming cursor without list materialization).
-/// </summary>
 public static class Level5Processing
 {
     public static void MapLevel5Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level5").WithTags("Level 5 - Processing");
 
-        // ─── 5a. Streaming with IAsyncEnumerable (offset) ────────────────────
+        // 5a. Streaming with IAsyncEnumerable (offset)
         group.MapGet("/products/stream", (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db) =>
@@ -40,7 +35,7 @@ public static class Level5Processing
         })
         .WithSummary("ToPagedAsyncEnumerable: offset streaming — deferred reading without buffer allocation");
 
-        // ─── 5b. Batch processing with ToPagedListBatchedAsync ────────────────
+        // 5b. Batch processing with ToPagedListBatchedAsync
         group.MapGet("/products/batch-process", async (
             ApplicationDbContext db,
             CancellationToken ct) =>
@@ -68,7 +63,7 @@ public static class Level5Processing
         })
         .WithSummary("ToPagedListBatchedAsync: batch processing — iterates full table across pages for ETL and jobs");
 
-        // ─── 5c. Keyset streaming with ToPagedAsyncEnumerable ────────────────
+        // 5c. Keyset streaming with ToPagedAsyncEnumerable
         group.MapGet("/products/keyset-stream", (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db) =>
@@ -84,7 +79,7 @@ public static class Level5Processing
         })
         .WithSummary("KeysetBuilder.ToPagedAsyncEnumerable(): cursor streaming without buffer materialization");
 
-        // ─── 5d. Concurrent pagination with CancellationToken ────────────────
+        // 5d. Concurrent pagination with CancellationToken
         group.MapGet("/products/cancellable", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,

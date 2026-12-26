@@ -9,6 +9,8 @@ namespace EricksonLopez.Pagination.AspNetCore;
 /// Provides a source-generated JSON serializer context for non-generic pagination metadata types.
 /// </summary>
 [JsonSerializable(typeof(RelayPageInfo))]
+[JsonSerializable(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails))]
+[JsonSerializable(typeof(string))]
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public partial class PaginationJsonSerializerContext : JsonSerializerContext
 {

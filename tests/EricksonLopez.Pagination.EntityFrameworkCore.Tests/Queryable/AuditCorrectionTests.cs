@@ -22,13 +22,9 @@ public class NullableKeyDbContext : DbContext
     public NullableKeyDbContext(DbContextOptions<NullableKeyDbContext> options) : base(options) { }
 }
 
-/// <summary>
-/// Tests for corrections applied based on the destructive audit findings.
-/// Each test method is named after the specific defect it validates.
-/// </summary>
 public class AuditCorrectionTests
 {
-    // ─── Test infrastructure ──────────────────────────────────────────────────
+    // Test infrastructure
 
 
 
@@ -38,7 +34,7 @@ public class AuditCorrectionTests
 
 
 
-    // ─── IMPROVEMENT: GetPageSize replaces EffectivePageSize ─────────────────
+    // IMPROVEMENT: GetPageSize replaces EffectivePageSize
 
     /// <summary>
     /// Validates GetPageSize replaces EffectivePageSize with configurable defaults.
@@ -57,7 +53,7 @@ public class AuditCorrectionTests
         withNeither.GetPageSize(25).Should().Be(25); // configurable default
     }
 
-    // ─── IMPROVEMENT: GetPageSize replaces EffectivePageSize ─────────────────
+    // IMPROVEMENT: GetPageSize replaces EffectivePageSize
 
     /// <summary>
     /// Validates GetPageSize properly uses the configurable default instead of hardcoded 10.

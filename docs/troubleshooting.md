@@ -54,17 +54,18 @@ HTTP 409 Conflict (or HTTP 400) with details indicating cursor nonce was already
 
 ## 2. Roslyn Analyzer Diagnostics
 
-The `EricksonLopez.Pagination.Analyzers` package enforces pagination best practices at compile time:
+The `EricksonLopez.Pagination.Analyzers` and `EricksonLopez.Pagination.SourceGenerators` packages enforce pagination best practices at compile time:
 
-| Diagnostic ID | Severity | Title | Cause & Fix |
-|---|---|---|---|
-| **`PAG001`** | Warning / Error | Missing Deterministic OrderBy | Calling `ToPagedListAsync` without preceding `.OrderBy()`. Add `.OrderBy(x => x.Id)`. |
-| **`PAG002`** | Warning | Insecure Base64 Cursor in Production | Explicit instantiation of `Base64CursorEncoder`. Replace with `HmacCursorEncoder`. |
-| **`PAG003`** | Error | Missing Unique Keyset Tie-Breaker | Keyset query without a strictly unique trailing column. Append `.Ascending(x => x.Id)` as the final column. |
-| **`PAG004`** | Warning | OrderBy Before Keyset Call | Manually calling `.OrderBy(...)` before `.Keyset(...)`. Remove the manual `OrderBy` and use `.Ascending()` / `.Descending()` on the keyset builder. |
-| **`PAG005`** | Info | Deep Offset Threshold Exceeded | Constant page number exceeds warning threshold. Migrate to keyset pagination. |
-| **`PAG006`** | Info | Recommend AOT Source Generators | Using reflection-based decoders in Native AOT projects. Add `[GenerateFilterProvider]`. |
-| **`PAG007`** | Warning | Unsafe Dynamic Column Sort | Dynamic sort expression targeting unvalidated property name. Pass `allowedProperties` allowlist. |
+| Diagnostic ID | Severity | Package | Title | Cause & Fix |
+|---|---|---|---|---|
+| **`PAG001`** | Error | `SourceGenerators` | Unsupported Cursor Key Type | Using a key type in `Keyset().Ascending(x => ...)` without `IParsable` or `Parse`/`TryParse`. Implement `IParsable<T>` or register a decoder via `ICursorDecoderRegistry`. |
+| **`PAG002`** | Warning | `Analyzers` | Missing `OrderBy` before `ToPagedListAsync` | Calling `ToPagedListAsync` without preceding `.OrderBy()` / `.OrderByDescending()`. Add `.OrderBy(x => x.Id)`. |
+| **`PAG003`** | Warning | `Analyzers` | Unexpected `OrderBy` before `ToCursorPagedListAsync` | Calling `.OrderBy()` immediately before `ToCursorPagedListAsync`. Keyset manages its own ordering; remove the conflicting `OrderBy`. |
+| **`PAG004`** | Warning | `Analyzers` | `OrderBy` before `Keyset()` | Manually calling `.OrderBy(...)` before `.Keyset(...)`. Remove the manual `OrderBy` and use `.Ascending()` / `.Descending()` on the keyset builder. |
+| **`PAG005`** | Info | `Analyzers` | Consider Source Generators (`PAG005`) | Calling keyset pagination without `EricksonLopez.Pagination.SourceGenerators` when AOT/trimming performance is desired. Install `EricksonLopez.Pagination.SourceGenerators` and call `AddAotCursorDecoders()`. |
+| **`PAG006`** | Warning | `Analyzers` | Verify HMAC Cursor Security (`ToCursorPagedListAsync`) | Fires on `ToCursorPagedListAsync` as a reminder to configure `HmacCursorEncoder` in `AddPagination()`. Suppress with `#pragma warning disable PAG006` once HMAC is configured. |
+| **`PAG007`** | Warning | `Analyzers` | `KeysetBuilder` Has Too Many Columns | More than 5 columns chained in a `KeysetBuilder<T>` can degrade query plans on dialects without tuple/row-value optimization. Reduce to `<= 5` keyset columns with a unique tie-breaker. |
+| **`PAG008`** | Warning | `Analyzers` | Explicit Use of Insecure `Base64CursorEncoder` | Direct instantiation/registration of `Base64CursorEncoder`. Replace with `HmacCursorEncoder` for cryptographic tamper resistance (ADR-0031). |
 
 ---
 

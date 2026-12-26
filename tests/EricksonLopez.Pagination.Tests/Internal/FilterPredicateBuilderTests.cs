@@ -171,17 +171,20 @@ public class FilterPredicateBuilderTests
         var containsFilter = new FilterParameters { Value = "Name~=John" };
         var containsExpr = FilterExpression.Build<DummyModel>(containsFilter, unknownFieldBehavior: FilterUnknownFieldBehavior.ThrowException);
         containsExpr.Should().NotBeNull();
-        containsExpr!.Body.NodeType.Should().Be(ExpressionType.Call);
+        containsExpr!.Body.NodeType.Should().Be(ExpressionType.AndAlso);
+        ((System.Linq.Expressions.BinaryExpression)containsExpr.Body).Right.NodeType.Should().Be(ExpressionType.Call);
 
         var startsWithFilter = new FilterParameters { Value = "Name^=Jo" };
         var startsWithExpr = FilterExpression.Build<DummyModel>(startsWithFilter, unknownFieldBehavior: FilterUnknownFieldBehavior.ThrowException);
         startsWithExpr.Should().NotBeNull();
-        startsWithExpr!.Body.NodeType.Should().Be(ExpressionType.Call);
+        startsWithExpr!.Body.NodeType.Should().Be(ExpressionType.AndAlso);
+        ((System.Linq.Expressions.BinaryExpression)startsWithExpr.Body).Right.NodeType.Should().Be(ExpressionType.Call);
 
         var endsWithFilter = new FilterParameters { Value = "Name$=hn" };
         var endsWithExpr = FilterExpression.Build<DummyModel>(endsWithFilter, unknownFieldBehavior: FilterUnknownFieldBehavior.ThrowException);
         endsWithExpr.Should().NotBeNull();
-        endsWithExpr!.Body.NodeType.Should().Be(ExpressionType.Call);
+        endsWithExpr!.Body.NodeType.Should().Be(ExpressionType.AndAlso);
+        ((System.Linq.Expressions.BinaryExpression)endsWithExpr.Body).Right.NodeType.Should().Be(ExpressionType.Call);
     }
 
     [Fact]

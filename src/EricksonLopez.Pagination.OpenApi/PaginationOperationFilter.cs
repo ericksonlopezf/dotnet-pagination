@@ -3,7 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using Microsoft.OpenApi.Models;
+using System.Text.Json.Nodes;
+using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace EricksonLopez.Pagination.OpenApi;
@@ -11,6 +12,11 @@ namespace EricksonLopez.Pagination.OpenApi;
 /// <summary>
 /// Provides a Swagger operation filter that enriches operations with pagination, filtering, and sorting parameter documentation.
 /// </summary>
+/// <remarks>
+/// Swashbuckle uses runtime reflection and is not compatible with Native AOT or trimming.
+/// Use <see cref="PaginationOpenApiOptionsExtensions.AddPaginationSupport"/> with <see cref="PaginationOperationTransformer"/>
+/// for Native AOT and trimmed deployments.
+/// </remarks>
 [RequiresUnreferencedCode("Swashbuckle is not compatible with Native AOT or trimming. Use Microsoft.AspNetCore.OpenApi instead for AOT scenarios.")]
 [RequiresDynamicCode("Swashbuckle is not compatible with Native AOT or trimming. Use Microsoft.AspNetCore.OpenApi instead for AOT scenarios.")]
 public class PaginationOperationFilter : IOperationFilter
@@ -22,14 +28,16 @@ public class PaginationOperationFilter : IOperationFilter
     {
         var (hasPagination, hasCursorPagination, hasFilter, hasSort) = OpenApiParameterDetector.DetectParameters(context.ApiDescription?.ParameterDescriptions);
 
-        // Stryker disable once all : Performance optimization
         if (!hasPagination && !hasCursorPagination && !hasFilter && !hasSort) return;
 
-        operation.Parameters ??= new List<OpenApiParameter>();
+        operation.Parameters ??= new List<IOpenApiParameter>();
 
         // Annotate existing Swashbuckle-generated parameters with descriptions
-        foreach (var param in operation.Parameters)
+        foreach (var paramItem in operation.Parameters)
         {
+            if (paramItem is not OpenApiParameter param || string.IsNullOrEmpty(param.Name))
+                continue;
+
             if (hasPagination)
             {
                 if (param.Name.Equals("page", StringComparison.OrdinalIgnoreCase))
@@ -57,7 +65,7 @@ public class PaginationOperationFilter : IOperationFilter
                     "Supported operators: `=` (equals), `!=` (not equals), `>`, `<`, `>=`, `<=` (comparisons), " +
                     "`~=` (contains), `^=` (starts with), `$=` (ends with). " +
                     "Example: `name~=John,age>=18,isActive=true`";
-                param.Example ??= new Microsoft.OpenApi.Any.OpenApiString("name~=John,age>=18,isActive=true");
+                param.Example ??= JsonValue.Create("name~=John,age>=18,isActive=true");
             }
 
             if (hasSort && (param.Name.Equals("sortBy", StringComparison.OrdinalIgnoreCase) || param.Name.Equals("sort", StringComparison.OrdinalIgnoreCase)))
@@ -65,44 +73,49 @@ public class PaginationOperationFilter : IOperationFilter
                 param.Description ??=
                     "Comma-separated sort expression. Each clause is a property name optionally followed by `asc` or `desc`. " +
                     "Example: `name asc,createdAt desc`";
-                param.Example ??= new Microsoft.OpenApi.Any.OpenApiString("name asc,createdAt desc");
+                param.Example ??= JsonValue.Create("name asc,createdAt desc");
             }
         }
 
-        // If filter param exists in method but Swashbuckle didn't auto-generate it, inject it
-        // Stryker disable once all : Performance optimization
-        var parameterList = operation.Parameters as List<OpenApiParameter> ?? operation.Parameters.ToList();
+        // If filter or sort params exist in method but Swashbuckle didn't auto-generate them, inject them
+        var parameterList = operation.Parameters as List<IOpenApiParameter> ?? operation.Parameters.ToList();
+        if (operation.Parameters.IsReadOnly)
+        {
+            operation.Parameters = parameterList;
+        }
+
         if (hasFilter && !parameterList.Exists(p =>
-            p.Name.Equals("filter", StringComparison.OrdinalIgnoreCase)))
+            string.Equals(p.Name, "filter", StringComparison.OrdinalIgnoreCase)))
         {
             operation.Parameters.Add(new OpenApiParameter
             {
                 Name = "filter",
                 In = ParameterLocation.Query,
                 Required = false,
-                Schema = new OpenApiSchema { Type = "string" },
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String },
                 Description =
                     "A comma-separated filter expression. " +
                     "Supported operators: `=`, `!=`, `>`, `<`, `>=`, `<=`, `~=` (contains), `^=` (starts with), `$=` (ends with). " +
                     "Example: `name~=John,age>=18,isActive=true`",
-                Example = new Microsoft.OpenApi.Any.OpenApiString("name~=John,age>=18,isActive=true")
+                Example = JsonValue.Create("name~=John,age>=18,isActive=true")
             });
         }
 
-        // Inject sortBy if the method declares it and Swashbuckle didn't auto-generate it
+        // Inject sortBy if the method declares sorting and neither sortBy nor sort was already generated
         if (hasSort && !parameterList.Exists(p =>
-            p.Name.Equals("sortBy", StringComparison.OrdinalIgnoreCase)))
+            string.Equals(p.Name, "sortBy", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p.Name, "sort", StringComparison.OrdinalIgnoreCase)))
         {
             operation.Parameters.Add(new OpenApiParameter
             {
                 Name = "sortBy",
                 In = ParameterLocation.Query,
                 Required = false,
-                Schema = new OpenApiSchema { Type = "string" },
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String },
                 Description =
                     "Comma-separated sort expression. Each clause is a property name optionally followed by `asc` or `desc`. " +
                     "Example: `name asc,createdAt desc`",
-                Example = new Microsoft.OpenApi.Any.OpenApiString("name asc,createdAt desc")
+                Example = JsonValue.Create("name asc,createdAt desc")
             });
         }
     }

@@ -1,7 +1,7 @@
-# ADR-0010: Filtering AOT Scope and Roadmap
+# ADR-0010: Filtering AOT Scope and Resolution
 
 ## Status
-Accepted — August 2026
+Accepted — Implemented in v3.0.0 (`IFilterProvider<TEntity>` per ADR-0032 and `FilterProviderGenerator` `[GenerateFilterProvider]`)
 
 ## Date
 2026-09-04
@@ -17,7 +17,7 @@ This means **filtering is NOT AOT-safe** in its current form.
 
 ## Decision
 
-Acknowledge that filtering is partially AOT-incompatible, document the scope explicitly, and provide a roadmap for a future AOT-safe filter provider.
+Acknowledge that string-based runtime `FilterExpression` reflection is partially AOT-incompatible, annotate it explicitly with `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]`, and provide compile-time AOT-safe filter providers (`IFilterProvider<TEntity>` and `[GenerateFilterProvider]`).
 
 ## Current AOT Status (Accurate as of v2.x)
 
@@ -34,27 +34,22 @@ Acknowledge that filtering is partially AOT-incompatible, document the scope exp
 
 `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]` are not "warnings" — they are compiler-enforced contracts. Suppressing them with `[UnconditionalSuppressMessage]` without a corresponding `[DynamicDependency]` or source generator would cause the linker to trim the property metadata that the filter engine needs, causing `NullReferenceException` or silent wrong behavior in published NativeAOT binaries.
 
-## Roadmap for AOT-Safe Filtering
+## AOT-Safe Filtering Architecture (Implemented in v3.0.0)
 
-A future version will provide an AOT-compatible filter provider via:
+`EricksonLopez.Pagination` provides two reflection-free, NativeAOT-compatible filtering paths alongside the annotated dynamic `FilterExpression` engine:
 
-1. **Source Generator approach**: A Roslyn source generator reads `[AllowFiltering]` or `[FilterableProperty]` attributes on entity types at compile-time and generates a strongly-typed filter dispatch table. The `FilterExpression` engine can then use the generated table instead of runtime reflection.
-
-2. **Interface-based approach**: Consumers implement `IFilterProvider<TEntity>` manually, providing their own `Func<FilterParameters, Expression<Func<TEntity, bool>>>`. The library provides helpers to compose these expressions (AND/OR/NOT). This is fully AOT-safe with zero library changes.
-
-The interface-based approach is available today for consumers who need AOT-safe filtering. It requires manual implementation but provides full control over which properties are filterable.
+1. **Source Generator approach (`EricksonLopez.Pagination.Generators`)**: `FilterProviderGenerator` inspects `[GenerateFilterProvider]` and `[Filterable]` attributes on entity types at compile time and emits a strongly-typed `IFilterProvider<TEntity>` dispatch implementation with zero runtime reflection.
+2. **Interface-based approach (`IFilterProvider<TEntity>`)**: Consumers can also implement `IFilterProvider<TEntity>` directly, returning typed `Expression<Func<TEntity, bool>>` predicates with full compile-time control over filterable properties.
 
 ## Consequences
 
 ### Positive
-- Honest, accurate documentation of AOT compatibility scope
-- Consumers can make informed decisions about whether to use the filtering DSL in AOT contexts
-- The interface-based fallback path (`IFilterProvider<T>`) is documented as the AOT-safe alternative
+- Honest, compiler-enforced documentation of AOT compatibility scope on dynamic `FilterExpression` APIs
+- Full NativeAOT filtering support via `[GenerateFilterProvider]` and `IFilterProvider<TEntity>`
 
 ### Negative
-- The "AOT compatible" marketing claim must be qualified with "for pagination and cursor features; filtering requires a non-AOT path or manual implementation"
-- Until the source generator approach is implemented, AOT filtering requires manual per-entity effort
+- Dynamic unannotated arbitrary-property string filtering remains `[RequiresUnreferencedCode]` / `[RequiresDynamicCode]` by design
 
-## Action
+## Resolution
 
-Update all public documentation (README, `FilterExpression` XML docs, NuGet package description) to accurately state the filtering AOT limitation and reference this ADR for the roadmap.
+Public documentation (`README.md`, XML docs, and NuGet metadata) documents the `[RequiresUnreferencedCode]` boundary on dynamic `FilterExpression` and directs NativeAOT consumers to `[GenerateFilterProvider]` and `IFilterProvider<TEntity>`.

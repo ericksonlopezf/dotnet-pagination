@@ -145,7 +145,8 @@ public class SortParametersModelBinderTests
 
         public ValueProviderResult GetValue(string key)
         {
-            if (_value != null || !_returnNoneForNull) return new ValueProviderResult(_value!);
+            if (_value != null) return new ValueProviderResult(_value);
+            if (!_returnNoneForNull) return new ValueProviderResult(new Microsoft.Extensions.Primitives.StringValues(new string?[] { null }));
             return ValueProviderResult.None;
         }
     }

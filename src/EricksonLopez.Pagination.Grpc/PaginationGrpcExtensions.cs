@@ -10,7 +10,7 @@ namespace EricksonLopez.Pagination.Grpc;
 public static class PaginationGrpcExtensions
 {
     /// <summary>
-    /// The absolute maximum page size for gRPC calls when no <see cref="IPaginationOptions"/> is provided.
+    /// Specifies the absolute maximum page size for gRPC calls when no <see cref="IPaginationOptions"/> is provided.
     /// This fallback prevents unbounded result sets when options are not configured.
     /// </summary>
     /// <remarks>
@@ -18,27 +18,45 @@ public static class PaginationGrpcExtensions
     /// A fallback of 100,000 rows is a potential DoS vector when <see cref="IPaginationOptions"/> is not registered.
     /// </remarks>
     private const int DefaultGrpcMaxPageSize = 1_000;
+    private const int MaxSortLength = 5_000;
     /// <summary>
     /// Converts a <see cref="PaginationParametersMessage"/> to <see cref="PaginationParameters"/>.
     /// </summary>
     /// <param name="message">The gRPC message to convert.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>The equivalent <see cref="PaginationParameters"/>.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="message"/> specifies a page size exceeding the maximum allowed limit</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="message"/> specifies a page size exceeding the maximum allowed limit.</exception>
     public static PaginationParameters ToParameters(this PaginationParametersMessage? message, IPaginationOptions? options = null)
     {
-        if (message == null) return PaginationParameters.Default;
+        int defaultPageSize = options?.DefaultPageSize ?? PaginationParameters.Default.PageSize;
+        if (message == null)
+        {
+            return new PaginationParameters { Page = 1, PageSize = defaultPageSize };
+        }
+
+        if (message.HasPage && message.Page <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(message), "Page must be at least 1.");
+        }
+
+        if (message.HasPageSize && message.PageSize <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(message), "PageSize must be at least 1.");
+        }
+
+        int page = message.HasPage ? message.Page : 1;
+        int pageSize = message.HasPageSize ? message.PageSize : defaultPageSize;
 
         int maxPageSize = options?.MaxPageSize ?? DefaultGrpcMaxPageSize;
-        if (message.PageSize > maxPageSize)
+        if (pageSize > maxPageSize)
         {
             throw new ArgumentOutOfRangeException(nameof(message), $"PageSize cannot exceed {maxPageSize}.");
         }
 
         return new PaginationParameters
         {
-            Page = message.Page > 0 ? message.Page : 1,
-            PageSize = message.PageSize > 0 ? message.PageSize : 10
+            Page = page,
+            PageSize = pageSize
         };
     }
 
@@ -48,34 +66,67 @@ public static class PaginationGrpcExtensions
     /// <param name="message">The gRPC message to convert.</param>
     /// <param name="options">Optional pagination configuration options.</param>
     /// <returns>The equivalent <see cref="CursorPaginationParameters"/>.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">First or Last is negative or exceeds the maximum allowed page size</exception>
-    /// <exception cref="ArgumentException">First and Last are both specified</exception>
+    /// <exception cref="ArgumentOutOfRangeException">First or Last is not positive or exceeds the maximum allowed page size.</exception>
+    /// <exception cref="ArgumentException">Mutually exclusive cursor parameters are combined.</exception>
     public static CursorPaginationParameters ToParameters(this CursorPaginationParametersMessage? message, IPaginationOptions? options = null)
     {
         if (message == null) return new CursorPaginationParameters();
 
-        if (message.First < 0 || message.Last < 0)
+        if (message.HasFirst && message.First < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(message), "Cursor connection parameters 'First' and 'Last' cannot be negative.");
         }
 
-        if (message.First > 0 && message.Last > 0)
+        if (message.HasLast && message.Last < 0)
         {
-            throw new ArgumentException("Cursor connection parameters 'First' and 'Last' are mutually exclusive.");
+            throw new ArgumentOutOfRangeException(nameof(message), "Cursor connection parameters 'First' and 'Last' cannot be negative.");
+        }
+
+        if (message.HasFirst && message.First == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(message), "Cursor connection parameter 'First' must be greater than zero.");
+        }
+
+        if (message.HasLast && message.Last == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(message), "Cursor connection parameter 'Last' must be greater than zero.");
+        }
+
+        if (message.HasFirst && message.HasLast)
+        {
+            throw new ArgumentException("Cursor connection parameters 'First' and 'Last' are mutually exclusive.", nameof(message));
+        }
+
+        string? after = string.IsNullOrWhiteSpace(message.After) ? null : message.After;
+        string? before = string.IsNullOrWhiteSpace(message.Before) ? null : message.Before;
+
+        if (after != null && before != null)
+        {
+            throw new ArgumentException("Cursor connection parameters 'After' and 'Before' are mutually exclusive.", nameof(message));
+        }
+
+        if (message.HasFirst && before != null)
+        {
+            throw new ArgumentException("Cursor connection parameters 'First' and 'Before' cannot be combined.", nameof(message));
+        }
+
+        if (message.HasLast && after != null)
+        {
+            throw new ArgumentException("Cursor connection parameters 'Last' and 'After' cannot be combined.", nameof(message));
         }
 
         int maxPageSize = options?.MaxPageSize ?? DefaultGrpcMaxPageSize;
-        if (message.First > maxPageSize || message.Last > maxPageSize)
+        if ((message.HasFirst && message.First > maxPageSize) || (message.HasLast && message.Last > maxPageSize))
         {
             throw new ArgumentOutOfRangeException(nameof(message), $"Cursor connection parameters 'First' and 'Last' cannot exceed {maxPageSize}.");
         }
 
         return new CursorPaginationParameters
         {
-            First = message.First > 0 ? message.First : null,
-            After = string.IsNullOrEmpty(message.After) ? null : message.After,
-            Last = message.Last > 0 ? message.Last : null,
-            Before = string.IsNullOrEmpty(message.Before) ? null : message.Before
+            First = message.HasFirst ? message.First : null,
+            After = after,
+            Last = message.HasLast ? message.Last : null,
+            Before = before
         };
     }
 
@@ -84,7 +135,7 @@ public static class PaginationGrpcExtensions
     /// </summary>
     /// <param name="message">The gRPC message to convert.</param>
     /// <returns>The equivalent <see cref="FilterParameters"/>.</returns>
-    /// <exception cref="ArgumentException"><paramref name="message"/> contains a filter value exceeding the maximum allowed length</exception>
+    /// <exception cref="ArgumentException"><paramref name="message"/> contains a filter value exceeding the maximum allowed length.</exception>
     public static FilterParameters ToParameters(this FilterParametersMessage? message)
     {
         if (message == null) return FilterParameters.Empty;
@@ -109,11 +160,19 @@ public static class PaginationGrpcExtensions
     /// </summary>
     /// <param name="message">The gRPC message to convert.</param>
     /// <returns>The equivalent <see cref="SortParameters"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="message"/> contains a sort value exceeding the maximum allowed length.</exception>
     public static SortParameters ToParameters(this SortParametersMessage? message)
     {
         if (message == null) return SortParameters.Empty;
         if (string.IsNullOrWhiteSpace(message.Value))
             return SortParameters.Empty;
+
+        if (message.Value.Length > MaxSortLength)
+        {
+            throw new ArgumentException(
+                $"The sort string exceeds the maximum allowed length of {MaxSortLength} characters.",
+                nameof(message));
+        }
 
         return SortParameters.From(message.Value);
     }
@@ -123,10 +182,10 @@ public static class PaginationGrpcExtensions
     /// </summary>
     /// <param name="pagedList">The paged list metadata source.</param>
     /// <returns>The gRPC metadata message.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/>.</exception>
     public static PagedListMetadataMessage ToMessage(this IPagedList pagedList)
     {
-        if (pagedList == null) throw new ArgumentNullException(nameof(pagedList));
+        ArgumentNullException.ThrowIfNull(pagedList);
 
         var message = new PagedListMetadataMessage
         {
@@ -148,7 +207,7 @@ public static class PaginationGrpcExtensions
     /// <typeparam name="T">The type of elements in the list.</typeparam>
     /// <param name="pagedList">The paged list metadata source.</param>
     /// <returns>The gRPC metadata message.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/>.</exception>
     public static PagedListMetadataMessage ToMessage<T>(this IPagedList<T> pagedList)
     {
         return ToMessage((IPagedList)pagedList);
@@ -159,18 +218,21 @@ public static class PaginationGrpcExtensions
     /// </summary>
     /// <param name="pagedList">The cursor paged list metadata source.</param>
     /// <returns>The gRPC metadata message.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/>.</exception>
     public static CursorPagedListMetadataMessage ToMessage(this ICursorPagedList pagedList)
     {
-        if (pagedList == null) throw new ArgumentNullException(nameof(pagedList));
+        ArgumentNullException.ThrowIfNull(pagedList);
 
-        return new CursorPagedListMetadataMessage
+        var message = new CursorPagedListMetadataMessage
         {
-            StartCursor = pagedList.StartCursor ?? string.Empty,
-            EndCursor = pagedList.EndCursor ?? string.Empty,
             HasPreviousPage = pagedList.HasPreviousPage,
             HasNextPage = pagedList.HasNextPage
         };
+
+        if (pagedList.StartCursor != null) message.StartCursor = pagedList.StartCursor;
+        if (pagedList.EndCursor != null) message.EndCursor = pagedList.EndCursor;
+
+        return message;
     }
 
     /// <summary>
@@ -179,7 +241,7 @@ public static class PaginationGrpcExtensions
     /// <typeparam name="T">The type of elements in the list.</typeparam>
     /// <param name="pagedList">The cursor paged list metadata source.</param>
     /// <returns>The gRPC metadata message.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/> is <see langword="null"/>.</exception>
     public static CursorPagedListMetadataMessage ToMessage<T>(this ICursorPagedList<T> pagedList)
     {
         return ToMessage((ICursorPagedList)pagedList);
@@ -196,17 +258,16 @@ public static class PaginationGrpcExtensions
     /// <param name="response">The response message to populate.</param>
     /// <param name="configureMetadata">An action to assign the metadata to the response message.</param>
     /// <returns>The mutated response message.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/>, <paramref name="response"/>, or <paramref name="configureMetadata"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/>, <paramref name="response"/>, or <paramref name="configureMetadata"/> is <see langword="null"/>.</exception>
     public static TResponse ToMessage<TSource, TResponse>(
         this IPagedList<TSource> pagedList,
         TResponse response,
         Action<TResponse, PagedListMetadataMessage> configureMetadata)
         where TResponse : class, Google.Protobuf.IMessage
     {
-        // Stryker disable once all : Defensive fail-fast null check, inner ToMessage extension also throws ArgumentNullException
-        if (pagedList == null) throw new ArgumentNullException(nameof(pagedList));
-        if (response == null) throw new ArgumentNullException(nameof(response));
-        if (configureMetadata == null) throw new ArgumentNullException(nameof(configureMetadata));
+        ArgumentNullException.ThrowIfNull(pagedList);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(configureMetadata);
 
         configureMetadata(response, (pagedList as IPagedList).ToMessage());
         return response;
@@ -221,17 +282,16 @@ public static class PaginationGrpcExtensions
     /// <param name="response">The response message to populate.</param>
     /// <param name="configureMetadata">An action to assign the metadata to the response message.</param>
     /// <returns>The mutated response message.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/>, <paramref name="response"/>, or <paramref name="configureMetadata"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="pagedList"/>, <paramref name="response"/>, or <paramref name="configureMetadata"/> is <see langword="null"/>.</exception>
     public static TResponse ToMessage<TSource, TResponse>(
         this ICursorPagedList<TSource> pagedList,
         TResponse response,
         Action<TResponse, CursorPagedListMetadataMessage> configureMetadata)
         where TResponse : class, Google.Protobuf.IMessage
     {
-        // Stryker disable once all : Defensive fail-fast null check, inner ToMessage extension also throws ArgumentNullException
-        if (pagedList == null) throw new ArgumentNullException(nameof(pagedList));
-        if (response == null) throw new ArgumentNullException(nameof(response));
-        if (configureMetadata == null) throw new ArgumentNullException(nameof(configureMetadata));
+        ArgumentNullException.ThrowIfNull(pagedList);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(configureMetadata);
 
         configureMetadata(response, (pagedList as ICursorPagedList).ToMessage());
         return response;

@@ -7,48 +7,45 @@ name: NativeAOT Smoke Test
 #
 # The smoke test:
 #   1. Restores and builds the solution in Release mode.
-#   2. Publishes the AotTest console app with PublishAot=true.
+#   2. Publishes the EricksonLopez.Pagination.AotSmokeTest console app with PublishAot=true.
 #   3. Runs the published native binary and asserts a zero exit code.
 # ────────────────────────────────────────────────────────────────────────────
 
 on:
   workflow_call:
-    secrets:
-      SNK_KEY:
-        description: "Base64-encoded Strong Name key (.snk) for assembly signing"
-        required: false
   push:
-    branches: [ main, develop ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, develop ]
+    branches: [ main ]
   workflow_dispatch:
+
+concurrency:
+  group: aot-smoke-test-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+permissions:
+  contents: read
 
 jobs:
   aot-smoke-test:
     name: NativeAOT Smoke Test
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
-
-      - name: Restore Strong Name key
-        env:
-          SNK_KEY: ${{ secrets.SNK_KEY }}
-        run: |
-          if [ -n "$SNK_KEY" ]; then
-            echo "$SNK_KEY" | tr -d '\n\r ' | base64 --decode > EricksonLopez.snk
-          fi
 
       - name: Install NativeAOT prerequisites (clang, lld, zlib)
         run: |
@@ -70,6 +67,8 @@ jobs:
           --self-contained
           -p:PublishAot=true
           -p:TargetFramework=net10.0
+          -p:TrimmerSingleWarn=false
+          -p:TreatWarningsAsErrors=true
           --output ./aot-output
 
       - name: Run NativeAOT binary
@@ -80,7 +79,7 @@ jobs:
 
       - name: Upload AOT artifacts (on failure)
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aot-output-${{ github.run_id }}
           path: ./aot-output/

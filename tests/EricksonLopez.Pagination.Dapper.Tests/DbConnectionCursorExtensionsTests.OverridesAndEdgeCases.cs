@@ -23,6 +23,8 @@ public partial class DbConnectionCursorExtensionsTests
     {
         public string? Encode(string? cursor) => "CUSTOM_ENCODED";
         public string? Decode(string? cursor) => "CUSTOM_DECODED";
+        public ValueTask<string?> DecodeAsync(string? cursor, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<string?>("CUSTOM_DECODED");
     }
 
     private sealed class CustomFactory : ICursorPagedListFactory
@@ -37,6 +39,8 @@ public partial class DbConnectionCursorExtensionsTests
     {
         public string? Encode(string? cursor) => null;
         public string? Decode(string? cursor) => null;
+        public ValueTask<string?> DecodeAsync(string? cursor, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<string?>(null);
     }
 
     [Fact]
@@ -198,5 +202,27 @@ public partial class DbConnectionCursorExtensionsTests
         };
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task ToCursorPagedAsyncEnumerable_ZeroRows_YieldsEmpty()
+    {
+        using var connection = await GetConnectionAsync();
+        var parameters = CursorPaginationParameters.Parse("first=10", null);
+        var sql = "SELECT * FROM Entities WHERE 1=0 ORDER BY Id LIMIT @__Pagination_Limit__;";
+
+        var asyncEnumerable = connection.ToCursorPagedAsyncEnumerable<Entity, int>(
+            sql,
+            parameters,
+            keySelector: e => e.Id,
+            cursorDecoder: s => int.Parse(s));
+
+        var list = new List<Entity>();
+        await foreach (var item in asyncEnumerable)
+        {
+            list.Add(item);
+        }
+
+        list.Should().BeEmpty();
     }
 }

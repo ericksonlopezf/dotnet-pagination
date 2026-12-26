@@ -35,7 +35,12 @@ public class EricksonLopezProvider : IPaginationProvider
         string? cursor = null;
         if (parameters.ReferenceDate.HasValue && parameters.ReferenceId.HasValue)
         {
-            var rawCursor = $"{parameters.ReferenceDate.Value:O}|{parameters.ReferenceId.Value}";
+            var fp = query
+                .Keyset(new CursorPaginationParameters { First = parameters.PageSize })
+                .Ascending(x => x.CreatedAt)
+                .Ascending(x => x.Id)
+                .GetKeysetSchemaFingerprint();
+            var rawCursor = $"M|v2|{fp}|{parameters.ReferenceDate.Value:O}|{parameters.ReferenceId.Value}";
             cursor = HmacCursorEncoder.DevelopmentDefault.Encode(rawCursor);
         }
 
@@ -55,10 +60,16 @@ public class EricksonLopezProvider : IPaginationProvider
 
     public async Task<List<Product>> ExecuteFilterPaginationAsync(IQueryable<Product> query, Common.PaginationParameters parameters)
     {
+        if (!string.IsNullOrEmpty(parameters.FilterCategory))
+        {
+            query = query.Where(x => x.Category == parameters.FilterCategory);
+        }
+
         if (parameters.MinPrice.HasValue)
         {
-            query = query.Where(x => x.Price > parameters.MinPrice.Value);
+            query = query.Where(x => x.Price >= parameters.MinPrice.Value);
         }
+
         var pagedList = await query.OrderBy(x => x.Id).ToPagedListAsync(
             new Abstractions.PaginationParameters
             {

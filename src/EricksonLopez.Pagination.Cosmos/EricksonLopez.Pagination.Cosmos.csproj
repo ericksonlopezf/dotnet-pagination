@@ -1,19 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <IsPackable>true</IsPackable>
-    <DisablePackageValidationBaseline>true</DisablePackageValidationBaseline>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <PackageId>EricksonLopez.Pagination.Cosmos</PackageId>
     <Description>Azure Cosmos DB pagination extensions for the EricksonLopez.Pagination ecosystem.</Description>
     <PackageTags>$(CommonPackageTags);azure-cosmos-db;cosmosdb;cosmos;nosql;continuation-token;cursor-pagination</PackageTags>
-    <LangVersion>latest</LangVersion>
+    <!-- EX-AOT-PARTIAL: Microsoft.Azure.Cosmos SDK relies on internal Newtonsoft.Json reflection; Native AOT is not supported upstream. -->
     <IsAotCompatible>false</IsAotCompatible>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <AzureCosmosDisableNewtonsoftJsonCheck>true</AzureCosmosDisableNewtonsoftJsonCheck>
   </PropertyGroup>
 
@@ -22,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\EricksonLopez.Pagination.Abstractions\EricksonLopez.Pagination.Abstractions.csproj" />
     <ProjectReference Include="..\EricksonLopez.Pagination\EricksonLopez.Pagination.csproj" />
   </ItemGroup>
 

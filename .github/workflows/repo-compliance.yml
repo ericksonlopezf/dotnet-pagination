@@ -3,14 +3,25 @@ name: Repository Compliance
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: repo-compliance-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   compliance:
     name: Architecture & Policy Verification
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -20,4 +31,4 @@ jobs:
 
       - name: Run Repository Compliance Gate
         shell: pwsh
-        run: ./scripts/verify-compliance.ps1
+        run: ./scripts/verify-compliance.ps1 -RepoPath .

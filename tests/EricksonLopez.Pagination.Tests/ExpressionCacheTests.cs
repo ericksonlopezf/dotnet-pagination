@@ -117,11 +117,11 @@ public class ExpressionCacheTests
         var props2 = new string[] { "Id" };
         var props3 = new string[] { "Name" };
 
-        var key1 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, new HashSet<string>(props1), 1000);
-        var key2 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, new HashSet<string>(props2), 1000);
-        var key3 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, new HashSet<string>(props3), 1000);
-        var keyNull = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, null, 1000);
-        var keyNull2 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, null, 1000);
+        var key1 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, new HashSet<string>(props1), 1000, 3);
+        var key2 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, new HashSet<string>(props2), 1000, 3);
+        var key3 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, new HashSet<string>(props3), 1000, 3);
+        var keyNull = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, null, 1000, 3);
+        var keyNull2 = new PaginationExpressionCache.FilterCacheKey(typeof(TestEntity), "Id=1", FilterUnknownFieldBehavior.Ignore, 100, null, 1000, 3);
 
         key1.Equals(key2).Should().BeTrue();
         key1.Equals(key3).Should().BeFalse();

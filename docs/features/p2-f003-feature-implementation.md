@@ -48,7 +48,7 @@ From `roadmap.md` Phase 2:
 
 ## 5. Architecture Impact
 
-Zero breaking changes. Seamless multi-database provider support in `ToPagedListAsync(..., useApproximateCount: true)` for both PostgreSQL and SQL Server.
+Zero breaking changes. Multi-database provider support in `ToPagedListAsync(..., useApproximateCount: true)` for both PostgreSQL and SQL Server.
 
 ---
 

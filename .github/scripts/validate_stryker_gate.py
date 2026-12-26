@@ -204,7 +204,7 @@ def main():
 > [!CAUTION]
 > **Release Gate Violation:**
 > Every release to NuGet must have a verified Stryker.NET mutation testing run with a score **>= {break_threshold}%**.
-> Please trigger the `stryker.yml` workflow for this commit or merge via a verified `main` push.
+> Please trigger the `mutation-testing.yml` workflow for this commit or merge via a verified `main` push.
 """
         if step_summary_path:
             with open(step_summary_path, "a", encoding="utf-8") as f:

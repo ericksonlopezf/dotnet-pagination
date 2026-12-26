@@ -15,6 +15,7 @@ using Xunit;
 
 namespace EricksonLopez.Pagination.LinqToDB.Tests;
 
+[Collection("PaginationDiagnostics")]
 public sealed class LinqToDBAdvancedKeysetTests : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -33,7 +34,7 @@ public sealed class LinqToDBAdvancedKeysetTests : IDisposable
 
     private TestDataConnection GetDatabase()
     {
-        var options = new DataOptions<TestDataConnection>(new DataOptions().UseSQLite(_connection.ConnectionString));
+        var options = new DataOptions<TestDataConnection>(new DataOptions().UseSQLiteMicrosoft(_connection.ConnectionString));
         var context = new TestDataConnection(options);
 
         try
@@ -253,5 +254,171 @@ public sealed class LinqToDBAdvancedKeysetTests : IDisposable
         page2.Count.Should().Be(2);
         page2[0].Id.Should().Be(3);
         page2[1].Id.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Keyset_WithCursorExceeding4096_ThrowsInvalidPaginationCursorException()
+    {
+        using var db = GetDatabase();
+        var longCursor = new string('A', 4097);
+        var parameters = new CursorPaginationParameters { First = 2, After = longCursor };
+
+        var builder = db.Entities.Keyset(parameters).Ascending(e => e.Id);
+        var act = async () => await builder.ToCursorPagedListAsync();
+        var ex = await act.Should().ThrowAsync<InvalidPaginationCursorException>();
+        ex.WithMessage("*Cursor exceeds maximum allowed length of 4096 characters.*");
+    }
+
+    private sealed class ExpandingCursorEncoder : ICursorEncoder
+    {
+        public string? Encode(string? cursor) => "short";
+        public string? Decode(string? cursor) => new string('B', 4097);
+        public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? cursor, System.Threading.CancellationToken cancellationToken = default)
+            => System.Threading.Tasks.ValueTask.FromResult(Decode(cursor));
+    }
+
+    [Fact]
+    public async Task Keyset_WithDecodedCursorExceeding4096_ThrowsInvalidPaginationCursorException()
+    {
+        using var db = GetDatabase();
+        var parameters = new CursorPaginationParameters { First = 2, After = "short" };
+
+        var builder = db.Entities.Keyset(parameters, cursorEncoder: new ExpandingCursorEncoder()).Ascending(e => e.Id);
+        var act = async () => await builder.ToCursorPagedListAsync();
+        var ex = await act.Should().ThrowAsync<InvalidPaginationCursorException>();
+        ex.WithMessage("*Decoded cursor exceeds maximum allowed length of 4096 characters.*");
+    }
+
+    [Fact]
+    public async Task Keyset_WithSingleColumnFormatCursor_ThrowsInvalidPaginationCursorException()
+    {
+        using var db = GetDatabase();
+        var singleCursor = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("S|123"));
+        var parameters = new CursorPaginationParameters { First = 2, After = singleCursor };
+
+        var builder = db.Entities.Keyset(parameters, cursorEncoder: new Base64CursorEncoder()).Ascending(e => e.Id);
+        var act = async () => await builder.ToCursorPagedListAsync();
+        var ex = await act.Should().ThrowAsync<InvalidPaginationCursorException>();
+        ex.WithMessage("*Expected a multi-column keyset cursor, but received a single-column cursor.*");
+    }
+
+    [Fact]
+    public async Task Keyset_WithStringAccessorReturningNull_EncodesEmptyString()
+    {
+        using var db = GetDatabase();
+        var parameters = new CursorPaginationParameters { First = 2 };
+
+        var builder = db.Entities.Keyset(parameters)
+            .Ascending(e => e.NullableString!);
+
+        var page = await builder.ToCursorPagedListAsync();
+        page.Count.Should().Be(2);
+        page.StartCursor.Should().NotBeNullOrEmpty();
+    }
+
+    private sealed class EmptyDecodeCursorEncoder : ICursorEncoder
+    {
+        public string? Encode(string? rawCursor) => "token";
+        public string? Decode(string? opaqueCursor) => string.Empty;
+        public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? opaqueCursor, System.Threading.CancellationToken cancellationToken = default)
+            => System.Threading.Tasks.ValueTask.FromResult(Decode(opaqueCursor));
+    }
+
+    [Fact]
+    public async Task Keyset_RemainingBranchEdgeCases_CoversAllBuilderPaths()
+    {
+        using var db = GetDatabase();
+
+        // 1. Non-MemberExpression in Ascending and Descending (76#0, 130#0, 652#0)
+        var nonMemberAsc = await db.Entities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .Ascending(e => e.Id + 0)
+            .ToCursorPagedListAsync();
+        nonMemberAsc.Count.Should().Be(2);
+
+        var nonMemberDesc = await db.Entities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .Descending(e => e.Id + 0)
+            .ToCursorPagedListAsync();
+        nonMemberDesc.Count.Should().Be(2);
+
+        // 2. Multi-column string Ascending and Descending (_columns.Count > 0 on 112#0 and 166#0)
+        var multiStrAsc = await db.Entities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .Ascending("Name")
+            .Ascending("Id")
+            .ToCursorPagedListAsync();
+        multiStrAsc.Count.Should().Be(2);
+
+        var multiStrDesc = await db.Entities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .Ascending("Name")
+            .Descending("Id")
+            .ToCursorPagedListAsync();
+        multiStrDesc.Count.Should().Be(2);
+
+        // 3. SortBy with whitespace-only segment and bare column without space (196#0, 202#0)
+        var sortByPage = await db.Entities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .SortBy(SortParameters.From(" , Id, Name asc"))
+            .ToCursorPagedListAsync();
+        sortByPage.Count.Should().Be(2);
+
+        // 4. Empty decoded cursor returns null values and fetches first page (695#0)
+        var emptyDecodedPage = await db.Entities
+            .Keyset(new CursorPaginationParameters { First = 2, After = "token" }, cursorEncoder: new EmptyDecodeCursorEncoder())
+            .Ascending(e => e.Id)
+            .ToCursorPagedListAsync();
+        emptyDecodedPage.Count.Should().Be(2);
+
+        // 5. Unrecognized prefix (neither M|v2| nor M|) and legacy v1 cursor with LoggerFactory configured (713#0, 722#0)
+        var rawUnprefixed = HmacCursorEncoder.DevelopmentDefault.Encode("1");
+        var unprefixedPage = await db.Entities
+            .Keyset(new CursorPaginationParameters { First = 2, After = rawUnprefixed }, acceptLegacyCursors: true)
+            .Ascending(e => e.Id)
+            .ToCursorPagedListAsync();
+        unprefixedPage.Count.Should().Be(2);
+
+        var origLf = PaginationDiagnostics.LoggerFactory;
+        try
+        {
+            PaginationDiagnostics.LoggerFactory = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance;
+            var legacyToken = HmacCursorEncoder.DevelopmentDefault.Encode("M|1");
+            var legacyPage = await db.Entities
+                .Keyset(new CursorPaginationParameters { First = 2, After = legacyToken }, acceptLegacyCursors: true)
+                .Ascending(e => e.Id)
+                .ToCursorPagedListAsync();
+            legacyPage.Count.Should().Be(2);
+        }
+        finally
+        {
+            PaginationDiagnostics.LoggerFactory = origLf;
+        }
+
+        // 6. ParameterReplacer visiting an inner lambda parameter (1013#0) on in-memory queryable
+        var memItems = new List<TestEntity>
+        {
+            new() { Id = 1, Name = "Alpha" },
+            new() { Id = 2, Name = "Beta" }
+        }.AsQueryable();
+        var innerLambdaBuilder = memItems
+            .Keyset(new CursorPaginationParameters { First = 1 })
+            .Ascending(e => e.Name.Any(ch => ch == 'B') ? 1 : 0);
+        var p1 = await innerLambdaBuilder.ToCursorPagedListAsync();
+        var p2 = await memItems
+            .Keyset(new CursorPaginationParameters { First = 1, After = p1.EndCursor })
+            .Ascending(e => e.Name.Any(ch => ch == 'B') ? 1 : 0)
+            .ToCursorPagedListAsync();
+        p2.Count.Should().Be(1);
+
+        // 7. Guid CompareTo fallback in BuildComparison for both lessThan=false and lessThan=true
+        var g1 = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var g2 = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var guidItems = new[] { g1, g2 }.AsQueryable();
+        var gInit = await guidItems.Keyset(new CursorPaginationParameters { First = 2 }).Ascending(x => x).ToCursorPagedListAsync();
+        var gFwd = await guidItems.Keyset(new CursorPaginationParameters { First = 1, After = gInit.StartCursor }).Ascending(x => x).ToCursorPagedListAsync();
+        gFwd.Should().ContainSingle().Which.Should().Be(g2);
+        var gBwd = await guidItems.Keyset(new CursorPaginationParameters { Last = 1, Before = gInit.EndCursor }).Ascending(x => x).ToCursorPagedListAsync();
+        gBwd.Should().ContainSingle().Which.Should().Be(g1);
     }
 }

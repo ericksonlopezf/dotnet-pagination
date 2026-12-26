@@ -48,7 +48,7 @@ public class TestClass
     }
 
     [Fact]
-    public async Task OrderBy_BeforeToCursorPagedListAsync_ReportsPAG004()
+    public async Task OrderBy_BeforeToCursorPagedListAsync_DoesNotDuplicatePAG003()
     {
         var code = @"
 using System.Linq;
@@ -63,8 +63,59 @@ public class TestClass
         var paged = query.OrderBy(x => x).ToCursorPagedListAsync(new CursorPaginationParameters());
     }
 }";
-        var expected = AnalyzerTestVerifier<OrderByBeforeCursorAnalyzer>.Diagnostic("PAG004").WithSpan(11, 43, 11, 65).WithArguments("OrderBy", "ToCursorPagedListAsync");
-        await AnalyzerTestVerifier<OrderByBeforeCursorAnalyzer>.VerifyAnalyzerAsync(code, expected);
+        // PAG003 (MissingOrderByAnalyzer) handles ToCursorPagedListAsync; PAG004 handles Keyset().
+        await AnalyzerTestVerifier<OrderByBeforeCursorAnalyzer>.VerifyAnalyzerAsync(code);
+    }
+
+    [Fact]
+    public async Task OrderedLocal_And_IOrderedQueryable_BeforeKeyset_ReportPAG004()
+    {
+        var code = @"
+using System.Linq;
+using EricksonLopez.Pagination;
+
+namespace TestNamespace;
+
+public class TestClass
+{
+    public void TestMethod(IQueryable<string> query, IOrderedQueryable<string> preOrdered)
+    {
+        var localOrdered = query.OrderBy(x => x);
+        var k1 = localOrdered.Keyset(new CursorPaginationParameters());
+        var k2 = preOrdered.Keyset(new CursorPaginationParameters());
+    }
+}";
+        var d1 = AnalyzerTestVerifier<OrderByBeforeCursorAnalyzer>.Diagnostic("PAG004").WithSpan(12, 31, 12, 37).WithArguments("OrderBy", "Keyset");
+        var d2 = AnalyzerTestVerifier<OrderByBeforeCursorAnalyzer>.Diagnostic("PAG004").WithSpan(13, 29, 13, 35).WithArguments("OrderBy", "Keyset");
+        await AnalyzerTestVerifier<OrderByBeforeCursorAnalyzer>.VerifyAnalyzerAsync(code, d1, d2);
+    }
+
+    [Fact]
+    public async Task ThirdParty_OrderBy_BeforeThirdPartyKeyset_DoesNotReportPAG004()
+    {
+        var code = @"
+using System.Linq;
+
+namespace ThirdParty
+{
+    public static class OtherExtensions
+    {
+        public static object Keyset<T>(this IQueryable<T> q) => q;
+    }
+}
+
+namespace TestNamespace;
+
+using ThirdParty;
+
+public class TestClass
+{
+    public void TestMethod(IQueryable<string> query)
+    {
+        var k = query.OrderBy(x => x).Keyset();
+    }
+}";
+        await AnalyzerTestVerifier<OrderByBeforeCursorAnalyzer>.VerifyAnalyzerAsync(code);
     }
 
     [Fact]

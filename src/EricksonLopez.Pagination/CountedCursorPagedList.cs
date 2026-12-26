@@ -20,6 +20,7 @@ public sealed class CountedCursorPagedList<T> : CursorPagedList<T>, ICountedCurs
     /// <param name="endCursor">The encoded opaque cursor for the last item, or <see langword="null"/> if the page is empty.</param>
     /// <param name="hasPreviousPage"><see langword="true"/> if there is a page before this one; otherwise, <see langword="false"/>.</param>
     /// <param name="hasNextPage"><see langword="true"/> if there is a page after this one; otherwise, <see langword="false"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="totalCount"/> is negative.</exception>
     public CountedCursorPagedList(
         IReadOnlyList<T> items,
         long totalCount,
@@ -29,6 +30,11 @@ public sealed class CountedCursorPagedList<T> : CursorPagedList<T>, ICountedCurs
         bool hasNextPage)
         : base(items, startCursor, endCursor, hasPreviousPage, hasNextPage)
     {
+        if (totalCount < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(totalCount), totalCount, "TotalCount cannot be negative.");
+        }
+
         ExactTotalCount = totalCount;
     }
 
@@ -44,10 +50,10 @@ public sealed class CountedCursorPagedList<T> : CursorPagedList<T>, ICountedCurs
     /// <typeparam name="TResult">The type of elements in the resulting list.</typeparam>
     /// <param name="selector">A transform function to apply to each element.</param>
     /// <returns>A new <see cref="CountedCursorPagedList{TResult}"/> containing the transformed elements and preserved metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
     public new CountedCursorPagedList<TResult> Map<TResult>(Func<T, TResult> selector)
     {
-        if (selector is null) throw new ArgumentNullException(nameof(selector));
+        ArgumentNullException.ThrowIfNull(selector);
 
         var count = Count;
         var mapped = new TResult[count];

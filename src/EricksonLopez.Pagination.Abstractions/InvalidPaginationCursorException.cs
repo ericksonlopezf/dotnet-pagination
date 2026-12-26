@@ -15,6 +15,15 @@ public class InvalidPaginationCursorException : Exception
     public string? OpaqueCursor { get; }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="InvalidPaginationCursorException"/> class with a specified error message.
+    /// </summary>
+    /// <param name="message">The message that describes the error.</param>
+    public InvalidPaginationCursorException(string message)
+        : this(message, null)
+    {
+    }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="InvalidPaginationCursorException"/> class with a specified error message and the invalid cursor value.
     /// </summary>
     /// <param name="message">The message that describes the error.</param>

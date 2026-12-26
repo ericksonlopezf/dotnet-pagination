@@ -56,14 +56,14 @@ var paged = await query.ToPagedListAsync(pagination, countTotal: false, cancella
 ### 2. Instantaneous PostgreSQL Approximate Count
 For PostgreSQL databases where `COUNT(*)` creates table lock contention or disk I/O bottlenecks:
 ```csharp
-var approximateCount = await db.Products.CountApproximatePostgreSqlAsync(ct);
+var approximateCount = await db.GetApproximateCountAsync("Products", cancellationToken: ct);
 ```
 - Queries `pg_class.reltuples` in $O(1)$ constant time without touching the table pages.
 
 ### 3. Parallel Keyset Table Partitioning
 To process massive datasets with multi-core background workers:
 ```csharp
-var partitions = await db.Products.SplitKeysetPartitionsAsync(p => p.Id, partitionCount: Environment.ProcessorCount, ct);
+var partitions = await db.Products.SplitKeysetPartitionsAsync(p => p.Id, partitionCount: Environment.ProcessorCount, cancellationToken: ct);
 
 await Parallel.ForEachAsync(partitions, async (partition, token) =>
 {

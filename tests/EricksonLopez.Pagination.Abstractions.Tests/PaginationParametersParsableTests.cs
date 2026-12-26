@@ -6,34 +6,32 @@ using Xunit;
 
 namespace EricksonLopez.Pagination.Abstractions.Tests;
 
-/// <summary>
-/// Tests for IParsable&lt;PaginationParameters&gt; — covering the Minimal API binding path.
-/// These tests run only on .NET 7+ where IParsable exists.
-/// </summary>
 public class PaginationParametersParsableTests
 {
-    // ─── TryParse — valid inputs ──────────────────────────────────────────────
+    // TryParse — valid inputs
 
     [Fact]
-    public void TryParse_Null_ReturnsTrue_WithDefault()
+    public void TryParse_Null_ReturnsFalse_WithDefault()
     {
-        // FIX-02: null input returns true + Default so Minimal API binding treats
-        // missing pagination query params as 'use defaults' (page=1, pageSize=10).
         var success = PaginationParameters.TryParse(null, null, out var result);
-        success.Should().BeTrue();
+        success.Should().BeFalse();
+        result.Should().Be(PaginationParameters.Default);
         result.Page.Should().Be(1);
         result.PageSize.Should().Be(10);
     }
 
     [Fact]
-    public void TryParse_EmptyString_ReturnsTrue_WithDefault()
+    public void TryParse_EmptyOrWhitespace_ReturnsFalse_WithDefault()
     {
-        // FIX-02: empty string returns true + Default so Minimal API binding treats
-        // an empty pagination query param as 'use defaults' (page=1, pageSize=10).
         var success = PaginationParameters.TryParse(string.Empty, null, out var result);
-        success.Should().BeTrue();
-        result.Page.Should().Be(1);
-        result.PageSize.Should().Be(10);
+        success.Should().BeFalse();
+        result.Should().Be(PaginationParameters.Default);
+
+        PaginationParameters.TryParse("   ", null, out var wsResult).Should().BeFalse();
+        wsResult.Should().Be(PaginationParameters.Default);
+
+        PaginationParameters.TryParse("&&&", null, out var ampResult).Should().BeFalse();
+        ampResult.Should().Be(PaginationParameters.Default);
     }
 
     [Fact]
@@ -101,7 +99,7 @@ public class PaginationParametersParsableTests
 
 
 
-    // ─── TryParse — invalid inputs ────────────────────────────────────────────
+    // TryParse — invalid inputs
 
     [Theory]
     [InlineData("page=0", false)]
@@ -110,6 +108,9 @@ public class PaginationParametersParsableTests
     [InlineData("pageSize=0", false)]
     [InlineData("pageSize=-5", false)]
     [InlineData("pageSize=abc", false)]
+    [InlineData("=10", false)]
+    [InlineData("unknown=10", false)]
+    [InlineData("page=&pageSize=", false)]
     public void TryParse_InvalidInput_ReturnsFalse(string input, bool expectedSuccess)
     {
         var success = PaginationParameters.TryParse(input, null, out var result);
@@ -118,7 +119,7 @@ public class PaginationParametersParsableTests
         result.PageSize.Should().Be(10);
     }
 
-    // ─── Parse — throws on invalid ────────────────────────────────────────────
+    // Parse — throws on invalid
 
     [Fact]
     public void Parse_ValidInput_ReturnsParameters()

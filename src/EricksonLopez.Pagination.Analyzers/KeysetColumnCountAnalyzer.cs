@@ -1,7 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -48,7 +48,6 @@ public sealed class KeysetColumnCountAnalyzer : DiagnosticAnalyzer
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(Rule);
 
-    // Stryker disable all : Roslyn analyzer registration boilerplate
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
     {
@@ -56,87 +55,171 @@ public sealed class KeysetColumnCountAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
     }
-    // Stryker restore all
 
     private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
 
-        // We are looking for the *terminal* call in a fluent keyset chain, e.g.:
-        //   source.Keyset(params).Ascending(x => x.Name).Descending(x => x.Id).ToCursorPagedListAsync()
-        //
-        // Strategy: walk up the parent chain from this invocation to find a method-call chain
-        // that contains a call to "Keyset". If found, count all "Ascending" / "Descending" calls
-        // in the chain. Only report on the *first* non-Ascending/Descending call (the root invocation)
-        // to avoid duplicate diagnostics on each step in the chain.
-        //
-        // We only fire if:
-        //   1. The current call is NOT Ascending/Descending (it is the terminal call, e.g. ToCursorPagedListAsync)
-        //   2. The chain contains a "Keyset" call
-        //   3. The column count exceeds MaxRecommendedColumns
-
-        if (!IsTerminalChainCall(invocation))
+        if (!IsKeysetChainCall(invocation, context.SemanticModel, context.CancellationToken))
             return;
 
-        // Walk the chain upward to find all Ascending/Descending calls and a Keyset call
+        // Only report on the outermost call in the chain so multi-step chains
+        // (e.g., .Ascending(...).WithTenant(...).ToCursorPagedListAsync()) never emit duplicates.
+        if (IsContinuedByOuterKeysetCall(invocation, context.SemanticModel, context.CancellationToken))
+            return;
+
+        if (!IsTerminalOrBuilderCall(invocation, context.SemanticModel, context.CancellationToken))
+            return;
+
         int columnCount = 0;
         bool foundKeysetCall = false;
-        ExpressionSyntax? current = invocation.Expression as MemberAccessExpressionSyntax;
-
-        while (current != null)
-        {
-            var memberAccess = current as MemberAccessExpressionSyntax;
-            if (memberAccess == null)
-                break;
-
-            var methodName = memberAccess.Name.Identifier.Text;
-
-            if (methodName is "Ascending" or "Descending")
-            {
-                columnCount++;
-            }
-            else if (methodName == "Keyset")
-            {
-                foundKeysetCall = true;
-                // Stryker disable once all : Loop break optimization
-                break;
-            }
-
-            // Move to the inner expression (left side of the dot)
-            current = memberAccess.Expression;
-
-            // The inner expression may itself be an invocation (chained call)
-            if (current is InvocationExpressionSyntax innerInvocation)
-            {
-                current = innerInvocation.Expression;
-            }
-        }
+        CountChainColumns(
+            invocation,
+            context.SemanticModel,
+            invocation.SpanStart,
+            new HashSet<SyntaxNode>(),
+            0,
+            ref columnCount,
+            ref foundKeysetCall,
+            context.CancellationToken);
 
         if (!foundKeysetCall || columnCount <= MaxRecommendedColumns)
             return;
 
-        // Report on the entire chain expression for maximum visibility
-        var location = invocation.GetLocation();
-        var diagnostic = Diagnostic.Create(Rule, location, columnCount);
-        context.ReportDiagnostic(diagnostic);
+        context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), columnCount));
     }
 
-    /// <summary>
-    /// Returns <see langword="true"/> if the invocation is the terminal (outermost) call in a
-    /// fluent chain — i.e., its own name is NOT <c>Ascending</c> or <c>Descending</c>.
-    /// This prevents the analyzer from firing on each intermediate step of the chain.
-    /// </summary>
-    private static bool IsTerminalChainCall(InvocationExpressionSyntax invocation)
+    private static bool IsTerminalOrBuilderCall(
+        InvocationExpressionSyntax invocation,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
     {
-        // Stryker disable all : Equivalent check for non-terminal / non-member-access invocation
+        var memberAccess = (MemberAccessExpressionSyntax)invocation.Expression;
+        var name = memberAccess.Name.Identifier.Text;
+
+        if (name is "Ascending" or "Descending")
+        {
+            // Only treat Ascending/Descending as terminal if the builder isn't assigned/reassigned to a local
+            // or continued later; if assigned/reassigned, wait for the terminal call if one exists,
+            // or report here only if the chain isn't continued by an outer call.
+            return invocation.Parent is not (EqualsValueClauseSyntax or AssignmentExpressionSyntax);
+        }
+
+        var symbol = semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol;
+        return symbol is null || AnalyzerHelpers.IsPaginationMethod(symbol);
+    }
+
+    private static bool IsContinuedByOuterKeysetCall(
+        InvocationExpressionSyntax invocation,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        if (invocation.Parent is MemberAccessExpressionSyntax parentMember &&
+            parentMember.Expression == invocation &&
+            parentMember.Parent is InvocationExpressionSyntax parentInvocation)
+        {
+            return IsKeysetChainCall(parentInvocation, semanticModel, cancellationToken);
+        }
+
+        return false;
+    }
+
+    private static bool IsKeysetChainCall(
+        InvocationExpressionSyntax invocation,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
         if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
             return false;
 
-        var name = memberAccess.Name.Identifier.Text;
+        var symbol = semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol as IMethodSymbol;
+        if (symbol is not null)
+        {
+            if (!AnalyzerHelpers.IsPaginationMethod(symbol))
+                return false;
 
-        // If this call itself is a column registration, it is NOT the terminal call
-        return name is not ("Ascending" or "Descending" or "Keyset");
-        // Stryker restore all
+            if (AnalyzerHelpers.IsKeysetBuilderType(symbol.ContainingType) ||
+                AnalyzerHelpers.IsKeysetBuilderType(symbol.ReturnType))
+                return true;
+
+            return false;
+        }
+
+        var name = memberAccess.Name.Identifier.Text;
+        return name is "Ascending" or "Descending" or "Keyset" or "WithTenant" or "SortBy" or
+            "ToCursorPagedListAsync" or "ToCursorPagedList" or "AsKeysetStreamAsync" or "PartitionByKeysetAsync";
+    }
+
+    private static void CountChainColumns(
+        ExpressionSyntax expression,
+        SemanticModel semanticModel,
+        int siteSpanStart,
+        HashSet<SyntaxNode> visited,
+        int depth,
+        ref int columnCount,
+        ref bool foundKeysetCall,
+        CancellationToken cancellationToken)
+    {
+        if (depth > 20)
+            return;
+
+        ExpressionSyntax? current = expression;
+        while (current is not null)
+        {
+            if (!visited.Add(current))
+                return;
+
+            if (current is InvocationExpressionSyntax inv &&
+                inv.Expression is MemberAccessExpressionSyntax memberAccess)
+            {
+                var symbol = semanticModel.GetSymbolInfo(inv, cancellationToken).Symbol as IMethodSymbol;
+                var methodName = memberAccess.Name.Identifier.Text;
+
+                if (methodName is "Ascending" or "Descending")
+                {
+                    if (symbol is null || AnalyzerHelpers.IsPaginationMethod(symbol))
+                    {
+                        columnCount++;
+                    }
+                }
+                else if (methodName == "Keyset")
+                {
+                    if (symbol is null || AnalyzerHelpers.IsPaginationMethod(symbol))
+                    {
+                        foundKeysetCall = true;
+                        break;
+                    }
+                }
+
+                current = memberAccess.Expression;
+            }
+            else if (current is MemberAccessExpressionSyntax member)
+            {
+                current = member.Expression;
+            }
+            else if (current is IdentifierNameSyntax identifierName)
+            {
+                var symbol = semanticModel.GetSymbolInfo(identifierName, cancellationToken).Symbol;
+                if (symbol is ILocalSymbol localSymbol)
+                {
+                    var assigned = AnalyzerHelpers.FindLatestAssignedExpressionBefore(
+                        localSymbol,
+                        siteSpanStart,
+                        identifierName,
+                        semanticModel,
+                        cancellationToken);
+
+                    if (assigned is not null)
+                    {
+                        CountChainColumns(assigned, semanticModel, assigned.SpanStart, visited, depth + 1, ref columnCount, ref foundKeysetCall, cancellationToken);
+                    }
+                }
+                break;
+            }
+            else
+            {
+                break;
+            }
+        }
     }
 }
-

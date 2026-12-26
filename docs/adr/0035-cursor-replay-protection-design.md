@@ -25,11 +25,10 @@ public interface ICursorReplayStore
 We provide `InMemoryCursorReplayStore` in `EricksonLopez.Pagination` as the standard local implementation, along with `ReplayedPaginationCursorException`.
 
 ### Wire Format
-When replay protection is enabled, a 128-bit cryptographically secure random nonce is generated and embedded within the HMAC-protected payload:
-- `T{expiresAt}:R{nonce}:{rawCursor}` (with TTL)
-- `R{nonce}:{rawCursor}` (without TTL)
+When replay protection is enabled in v3.0.0, a 128-bit cryptographically secure random nonce is generated and embedded inside the binary v3 (`FrameVersion = 0x03`) authenticated frame payload (with explicit feature flags for expiration, tenant binding, and replay nonce, replacing the earlier v1/v2 `T{expiresAt}:R{nonce}:{rawCursor}` / `R{nonce}:{rawCursor}` text prefixes, which remain documented for historical compatibility):
+- Binary v3 (`0x03`): `[FrameVersion(0x03) | Flags | Optional IssuedAt/TTL | Optional ReplayNonce(16B) | Payload] + HMAC-SHA256`
 
-On decode, the HMAC signature is verified first in constant time. If valid, the nonce is checked against `ICursorReplayStore`. If the nonce was already used, a `ReplayedPaginationCursorException` is thrown.
+On decode (`DecodeAsync` / `Decode`), the HMAC signature is verified first in constant time (`CryptographicOperations.FixedTimeEquals`). If valid, the nonce is checked against `ICursorReplayStore.TryAcquireNonceAsync`. If the nonce was already used, a `ReplayedPaginationCursorException` is thrown.
 
 ## Consequences
 - Protects against replay attacks in sensitive workflows.

@@ -45,38 +45,38 @@ public class KeysetBuilderCoverageTests
 
         // 1. Long
         var cp1 = new CursorPaginationParametersBuilder().WithAfter(HmacCursorEncoder.DevelopmentDefault.Encode("1")).WithFirst(1).Build();
-        var p1 = await query.Keyset(cp1).Ascending(e => e.Id).ToCursorPagedListAsync();
+        var p1 = await query.Keyset(cp1, acceptLegacyCursors: true).Ascending(e => e.Id).ToCursorPagedListAsync();
         p1[0].Id.Should().Be(2L);
 
         // 2. Guid
         var cp2 = new CursorPaginationParametersBuilder().WithAfter(HmacCursorEncoder.DevelopmentDefault.Encode("00000000-0000-0000-0000-000000000001")).WithFirst(1).Build();
-        var p2 = await query.Keyset(cp2).Ascending(e => e.GuidVal).ToCursorPagedListAsync();
+        var p2 = await query.Keyset(cp2, acceptLegacyCursors: true).Ascending(e => e.GuidVal).ToCursorPagedListAsync();
         p2[0].Id.Should().Be(2L);
 
         // 3. Guid descending (forces greaterthan in compareto fallback)
         var cp3 = new CursorPaginationParametersBuilder().WithBefore(HmacCursorEncoder.DevelopmentDefault.Encode("00000000-0000-0000-0000-000000000001")).WithLast(1).Build();
-        var p2d = await query.Keyset(cp3).Descending(e => e.GuidVal).ToCursorPagedListAsync();
+        var p2d = await query.Keyset(cp3, acceptLegacyCursors: true).Descending(e => e.GuidVal).ToCursorPagedListAsync();
         p2d[0].Id.Should().Be(2L);
 
         // 4. DateTimeOffset
         var cp4 = new CursorPaginationParametersBuilder().WithAfter(HmacCursorEncoder.DevelopmentDefault.Encode("2020-01-01T00:00:00.0000000+00:00")).WithFirst(1).Build();
-        Func<Task> act = async () => await query.Keyset(cp4).Ascending(e => e.DateTimeOffsetVal).ToCursorPagedListAsync();
+        Func<Task> act = async () => await query.Keyset(cp4, acceptLegacyCursors: true).Ascending(e => e.DateTimeOffsetVal).ToCursorPagedListAsync();
         var ex = await act.Should().ThrowAsync<InvalidOperationException>();
         ex.WithMessage("*could not be translated*");
 
         // 5. String descending
         var cp5 = new CursorPaginationParametersBuilder().WithBefore(HmacCursorEncoder.DevelopmentDefault.Encode("A")).WithLast(1).Build();
-        var p4 = await query.Keyset(cp5).Descending(e => e.StringVal).ToCursorPagedListAsync();
+        var p4 = await query.Keyset(cp5, acceptLegacyCursors: true).Descending(e => e.StringVal).ToCursorPagedListAsync();
         p4[0].Id.Should().Be(2L);
 
         // 6. DateTime
         var cp6 = new CursorPaginationParametersBuilder().WithAfter(HmacCursorEncoder.DevelopmentDefault.Encode("2020-01-01T00:00:00.0000000Z")).WithFirst(1).Build();
-        var p6 = await query.Keyset(cp6).Ascending(e => e.DateTimeVal).ToCursorPagedListAsync();
+        var p6 = await query.Keyset(cp6, acceptLegacyCursors: true).Ascending(e => e.DateTimeVal).ToCursorPagedListAsync();
         p6[0].Id.Should().Be(2L);
 
         // 7. Empty page
         var cp7 = new CursorPaginationParametersBuilder().WithAfter(HmacCursorEncoder.DevelopmentDefault.Encode("Z")).WithFirst(1).Build();
-        var p7 = await query.Keyset(cp7).Ascending(e => e.StringVal).ToCursorPagedListAsync();
+        var p7 = await query.Keyset(cp7, acceptLegacyCursors: true).Ascending(e => e.StringVal).ToCursorPagedListAsync();
         p7.Should().BeEmpty();
 
 
@@ -592,7 +592,7 @@ public class KeysetBuilderCoverageTests
         var parameters = new CursorPaginationParametersBuilder().WithLast(10).WithBefore(cursor).Build();
 
         var result = await context.Entities.AsQueryable()
-            .Keyset(parameters)
+            .Keyset(parameters, acceptLegacyCursors: true)
             .Ascending(x => x.Name)
             .ToCursorPagedListAsync(x => new { x.Id, x.Name });
 
@@ -781,6 +781,114 @@ public class KeysetBuilderCoverageTests
             result.Should().NotBeNull();
             result.Count.Should().Be(2);
         }
+    }
+
+    private sealed class ExpandingDecodeEncoder : ICursorEncoder
+    {
+        public string? Encode(string? rawCursor) => "short";
+        public string? Decode(string? opaqueCursor) => new string('X', 4097);
+        public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? opaqueCursor, System.Threading.CancellationToken cancellationToken = default)
+            => System.Threading.Tasks.ValueTask.FromResult(Decode(opaqueCursor));
+    }
+
+    [Fact]
+    public async Task KeysetBuilder_RemainingEdgeCases_CoversAllBranches()
+    {
+        using var ctx = GetContext();
+        await ctx.Entities.AddRangeAsync(
+            new TestEntityBuilder().WithId(1).WithName("A").WithState(TestState.One).Build(),
+            new TestEntityBuilder().WithId(2).WithName("B").WithState(TestState.One).Build(),
+            new TestEntityBuilder().WithId(3).WithName("C").WithState(TestState.Two).Build());
+        await ctx.TypeEntities.AddRangeAsync(
+            new TypeEntityBuilder().WithId(1L).WithGuid(Guid.Parse("00000000-0000-0000-0000-000000000001")).Build(),
+            new TypeEntityBuilder().WithId(2L).WithGuid(Guid.Parse("00000000-0000-0000-0000-000000000002")).Build());
+        await ctx.SaveChangesAsync();
+
+        // 1. SortBy with empty SortParameters returns same builder (185#0)
+        var baseBuilder = ctx.Entities.Keyset(new CursorPaginationParameters { First = 2 });
+        baseBuilder.SortBy(default).Should().BeSameAs(baseBuilder);
+
+        // 2. Non-MemberExpression selector in GetKeysetFingerprint (637#0)
+        var nonMemberPage = await ctx.Entities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .Ascending(x => x.Id + 0)
+            .ToCursorPagedListAsync();
+        nonMemberPage.Count.Should().Be(2);
+
+        // 3. Decoded cursor exceeding 4096 chars (683#0)
+        Func<Task> actOversizedDecoded = () => ctx.Entities
+            .Keyset(new CursorPaginationParameters { First = 2, After = "short" }, cursorEncoder: new ExpandingDecodeEncoder())
+            .Ascending(x => x.Id)
+            .ToCursorPagedListAsync();
+        await actOversizedDecoded.Should().ThrowAsync<InvalidPaginationCursorException>()
+            .WithMessage("*Decoded cursor exceeds maximum allowed length*");
+
+        // 4. Legacy v1 cursor with configured PaginationDiagnostics.LoggerFactory (707#0)
+        var origLoggerFactory = PaginationDiagnostics.LoggerFactory;
+        try
+        {
+            using var lf = Microsoft.Extensions.Logging.LoggerFactory.Create(_ => { });
+            PaginationDiagnostics.LoggerFactory = lf;
+            var legacyToken = HmacCursorEncoder.DevelopmentDefault.Encode("M|1");
+            var legacyPage = await ctx.Entities
+                .Keyset(new CursorPaginationParameters { First = 2, After = legacyToken }, acceptLegacyCursors: true)
+                .Ascending(x => x.Id)
+                .ToCursorPagedListAsync();
+            legacyPage.Count.Should().Be(2);
+        }
+        finally
+        {
+            PaginationDiagnostics.LoggerFactory = origLoggerFactory;
+        }
+
+        // 5. Composite enum-first keyset forward (After) and backward (Before + Last) -> BuildComparisonOrEqual IsEnum both branches (875#0)
+        var enumPage1 = await ctx.Entities
+            .Keyset(new CursorPaginationParameters { First = 1 })
+            .Ascending(x => x.State)
+            .Ascending(x => x.Id)
+            .ToCursorPagedListAsync();
+        var enumForward = await ctx.Entities
+            .Keyset(new CursorPaginationParameters { First = 2, After = enumPage1.EndCursor })
+            .Ascending(x => x.State)
+            .Ascending(x => x.Id)
+            .ToCursorPagedListAsync();
+        enumForward.Count.Should().Be(2);
+
+        var enumBackward = await ctx.Entities
+            .Keyset(new CursorPaginationParameters { Last = 2, Before = enumForward.EndCursor })
+            .Ascending(x => x.State)
+            .Ascending(x => x.Id)
+            .ToCursorPagedListAsync();
+        enumBackward.Count.Should().Be(2);
+
+        // 6. Guid Ascending + After & Before/Last -> BuildComparison CompareTo fallback with wantLessThan = false and true (913#0)
+        var guidFirst = await ctx.TypeEntities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .Ascending(e => e.GuidVal)
+            .ToCursorPagedListAsync();
+        var guidForward = await ctx.TypeEntities
+            .Keyset(new CursorPaginationParameters { First = 1, After = guidFirst.StartCursor })
+            .Ascending(e => e.GuidVal)
+            .ToCursorPagedListAsync();
+        guidForward.Count.Should().Be(1);
+        var guidBack = await ctx.TypeEntities
+            .Keyset(new CursorPaginationParameters { Last = 1, Before = guidFirst.EndCursor })
+            .Ascending(e => e.GuidVal)
+            .ToCursorPagedListAsync();
+        guidBack.Count.Should().Be(1);
+        guidBack[0].Id.Should().Be(1L);
+
+        // 7. Guid Descending + After -> BuildComparison CompareTo fallback with lessThan = true (913#0)
+        var guidDescInit = await ctx.TypeEntities
+            .Keyset(new CursorPaginationParameters { First = 2 })
+            .Descending(e => e.GuidVal)
+            .ToCursorPagedListAsync();
+        var guidDescAfter = await ctx.TypeEntities
+            .Keyset(new CursorPaginationParameters { First = 1, After = guidDescInit.StartCursor })
+            .Descending(e => e.GuidVal)
+            .ToCursorPagedListAsync();
+        guidDescAfter.Count.Should().Be(1);
+        guidDescAfter[0].Id.Should().Be(1L);
     }
 }
 

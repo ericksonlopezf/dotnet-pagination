@@ -1,21 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <Description>Entity Framework Core async offset and keyset cursor pagination extensions for EricksonLopez.Pagination.</Description>
     <IsPackable>true</IsPackable>
-    <PackageTags>$(CommonPackageTags);efcore;entity-framework-core;keyset-pagination;cursor-pagination;offset-pagination;orm;linq;trimming</PackageTags>
+    <PackageTags>$(CommonPackageTags);efcore;keyset-pagination;cursor-pagination;offset-pagination;orm;linq;trimming</PackageTags>
     <AssemblyName>EricksonLopez.Pagination.EntityFrameworkCore</AssemblyName>
     <RootNamespace>EricksonLopez.Pagination.EntityFrameworkCore</RootNamespace>
     <PackageId>EricksonLopez.Pagination.EntityFrameworkCore</PackageId>
     <!--
-      NOTE: IsAotCompatible is intentionally NOT set to true.
+      EX-AOT-PARTIAL: IsAotCompatible is intentionally set to false.
       ExpressionCache.GetOrCompile uses Expression.Compile() which emits IL at runtime
       and is incompatible with Native AOT. Consumers requiring AOT must use Dapper with
       manually-written SQL, or pre-compile their cursor key selectors at startup.
     -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <IsTrimmable>true</IsTrimmable>
-    <NoWarn>$(NoWarn);IL3050;IL2026</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

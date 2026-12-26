@@ -12,19 +12,22 @@ namespace EricksonLopez.Pagination.MongoDB;
 /// </summary>
 public static class DefaultMongoCursorDecoderRegistry
 {
-    // Stryker disable all : Lazy singleton static registrations
-    private static readonly Lazy<ICursorDecoderRegistry> _instance = new(() =>
+    private static readonly Lazy<ICursorDecoderRegistry> _instance = new(CreateDefaultRegistry);
+
+    internal static InMemoryCursorDecoderRegistry CreateDefaultRegistry()
     {
         var registry = new InMemoryCursorDecoderRegistry();
-        registry.Register<ObjectId>(s => ObjectId.Parse(s));
+        registry.Register<ObjectId>(s => ObjectId.TryParse(s, out var oid)
+            ? oid
+            : throw new InvalidPaginationCursorException($"The cursor value '{s}' is not a valid MongoDB ObjectId.", s));
         registry.Register<Guid>(s => Guid.Parse(s));
+        registry.Register<DateTime>(s => DateTime.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
         registry.Register<DateTimeOffset>(s => DateTimeOffset.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
         registry.Register<int>(s => int.Parse(s, CultureInfo.InvariantCulture));
         registry.Register<long>(s => long.Parse(s, CultureInfo.InvariantCulture));
         registry.Register<string>(s => s);
         return registry;
-    });
-    // Stryker restore all
+    }
 
     /// <summary>
     /// Gets the shared singleton instance of the default MongoDB cursor decoder registry.

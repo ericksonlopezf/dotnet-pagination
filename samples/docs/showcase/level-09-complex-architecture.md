@@ -18,7 +18,7 @@ var page = await db.Products
 ```
 
 > [!IMPORTANT]
-> Roslyn analyzer `PAG003` verifies at compile-time that the trailing column in a keyset query is unique. Without a unique column, rows with duplicate values across page boundaries will be duplicated or skipped.
+> Always end your keyset chain with a strictly unique tie-breaker column. Without a unique column, rows with duplicate values across page boundaries will be duplicated or skipped. (Note: Roslyn analyzer `PAG007` warns if more than 5 keyset columns are chained.)
 
 ---
 
@@ -70,7 +70,7 @@ For massive tables in PostgreSQL where exact `COUNT(*)` creates table scan conte
 
 ```csharp
 // Queries pg_class.reltuples for an instantaneous O(1) estimate
-var approximateCount = await db.Products.CountApproximatePostgreSqlAsync(ct);
+var approximateCount = await db.GetApproximateCountAsync("Products", cancellationToken: ct);
 ```
 
 ---

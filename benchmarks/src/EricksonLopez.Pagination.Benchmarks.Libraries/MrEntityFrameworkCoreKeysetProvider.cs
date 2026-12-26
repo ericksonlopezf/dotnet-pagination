@@ -22,7 +22,17 @@ public class MrEntityFrameworkCoreKeysetProvider : IPaginationProvider
 
     public async Task<List<Product>> ExecuteKeysetPaginationAsync(IQueryable<Product> query, PaginationParameters parameters)
     {
-        throw new NotSupportedException("Skipping execution for MR Keyset Pagination to avoid compilation errors with specific versions.");
+        object? reference = parameters.ReferenceDate.HasValue && parameters.ReferenceId.HasValue
+            ? new { CreatedAt = parameters.ReferenceDate.Value, Id = parameters.ReferenceId.Value }
+            : null;
+
+        return await query
+            .KeysetPaginateQuery(
+                b => b.Ascending(x => x.CreatedAt).Ascending(x => x.Id),
+                KeysetPaginationDirection.Forward,
+                reference: reference)
+            .Take(parameters.PageSize)
+            .ToListAsync();
     }
 
     public Task<List<Product>> ExecuteFilterPaginationAsync(IQueryable<Product> query, PaginationParameters parameters)

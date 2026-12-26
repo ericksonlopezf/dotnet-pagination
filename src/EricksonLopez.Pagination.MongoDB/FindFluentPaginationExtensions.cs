@@ -32,6 +32,8 @@ public static class FindFluentPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the paged list.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="find"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1, or the computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static async Task<IPagedList<TProjection>> ToPagedListAsync<TDocument, TProjection>(
         this IFindFluent<TDocument, TProjection> find,
         PaginationParameters parameters,
@@ -41,21 +43,25 @@ public static class FindFluentPaginationExtensions
         IPagedListFactory? factory = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once Assignment : factory ??= is tested implicitly
+        ArgumentNullException.ThrowIfNull(find);
+
+        if (maxPageSize.HasValue && maxPageSize.Value < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxPageSize), maxPageSize.Value, "maxPageSize must be greater than or equal to 1.");
+        }
+
         factory ??= DefaultPagedListFactory.Instance;
 
         int pageSize = parameters.PageSize;
-        // Stryker disable once all : parameters.PageSize is already validated > 0, so this is just defensive
-        if (pageSize <= 0) pageSize = defaultPageSize;
-
-        // Stryker disable once Equality : if pageSize == maxPageSize, reassigning it is equivalent
-        if (maxPageSize.HasValue && pageSize > maxPageSize.Value) pageSize = maxPageSize.Value;
+        if (maxPageSize.HasValue && pageSize > maxPageSize.Value)
+        {
+            pageSize = maxPageSize.Value;
+        }
 
         long? totalCount = null;
         if (countTotal)
         {
             totalCount = await find.CountDocumentsAsync(cancellationToken).ConfigureAwait(false);
-            // Stryker disable once all : Early return optimization on totalCount == 0
             if (totalCount == 0)
             {
                 return factory.CreatePagedList<TProjection>([], 0, parameters.Page, pageSize, false);
@@ -66,8 +72,11 @@ public static class FindFluentPaginationExtensions
         List<TProjection> items;
 
         long longSkip = ((long)parameters.Page - 1L) * pageSize;
-        // Stryker disable once all : Overflow clamping on skip > int.MaxValue
-        var skip = longSkip > int.MaxValue ? int.MaxValue : (int)longSkip;
+        if (longSkip > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
+        }
+        int skip = (int)longSkip;
 
         if (countTotal)
         {
@@ -79,9 +88,10 @@ public static class FindFluentPaginationExtensions
         }
         else
         {
+            int probeLimit = pageSize + 1;
             items = await find
                 .Skip(skip)
-                .Limit(pageSize + 1)
+                .Limit(probeLimit)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
@@ -98,6 +108,15 @@ public static class FindFluentPaginationExtensions
     /// <summary>
     /// Materializes the find operation into an <see cref="ICursorPagedList{TDocument}"/> using cursor pagination.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// MongoDB BSON stores <see cref="DateTime"/> and <see cref="DateTimeOffset"/> values with millisecond precision
+    /// (truncating sub-millisecond ticks). Ensure cursor key timestamps do not rely on sub-millisecond ordering.
+    /// </para>
+    /// <para>
+    /// Requires runtime reflection to decode cursor keys and is incompatible with trimming and Native AOT. Use an AOT-registered <see cref="ICursorDecoderRegistry"/> when resolving cursor types explicitly.
+    /// </para>
+    /// </remarks>
     /// <typeparam name="TDocument">The document type.</typeparam>
     /// <typeparam name="TKey">The cursor key type.</typeparam>
     /// <param name="find">The fluent find operation.</param>
@@ -114,6 +133,9 @@ public static class FindFluentPaginationExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the cursor paged list.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="find"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPageSize"/> is less than 1.</exception>
+    /// <exception cref="InvalidPaginationCursorException">A cursor in <paramref name="parameters"/> is malformed, tampered, expired, or cannot be decoded to <typeparamref name="TKey"/>.</exception>
     [RequiresUnreferencedCode("This method uses reflection to decode cursor keys which is not compatible with AOT.")]
     public static async Task<ICursorPagedList<TDocument>> ToCursorPagedListAsync<TDocument, TKey>(
         this IFindFluent<TDocument, TDocument> find,
@@ -127,15 +149,26 @@ public static class FindFluentPaginationExtensions
         ICursorDecoderRegistry? decoderRegistry = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(find);
+
+        ArgumentNullException.ThrowIfNull(keySelector);
+
+        if (maxPageSize.HasValue && maxPageSize.Value < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxPageSize), maxPageSize.Value, "maxPageSize must be greater than or equal to 1.");
+        }
+
         var effectiveDecoderRegistry = DefaultMongoCursorDecoderRegistry.GetEffectiveRegistry(decoderRegistry);
-        bool hasAfter = parameters.TryDecodeAfter<TKey>(out var afterKey, cursorEncoder, effectiveDecoderRegistry);
-        bool hasBefore = parameters.TryDecodeBefore<TKey>(out var beforeKey, cursorEncoder, effectiveDecoderRegistry);
+        var (hasAfter, afterKey) = await MongoCursorFormatting
+            .TryDecodeCursorAsync<TKey>(parameters.After, cursorEncoder, effectiveDecoderRegistry, cancellationToken)
+            .ConfigureAwait(false);
+        var (hasBefore, beforeKey) = await MongoCursorFormatting
+            .TryDecodeCursorAsync<TKey>(parameters.Before, cursorEncoder, effectiveDecoderRegistry, cancellationToken)
+            .ConfigureAwait(false);
 
         return await ExecuteCursorQueryAsync(
             find, keySelector,
-            // Stryker disable once all
             hasAfter ? (object?)afterKey : null,
-            // Stryker disable once all
             hasBefore ? (object?)beforeKey : null,
             parameters, direction, defaultPageSize, maxPageSize, cursorEncoder, factory, cancellationToken)
             .ConfigureAwait(false);
@@ -156,8 +189,7 @@ public static class FindFluentPaginationExtensions
     {
         factory ??= DefaultPagedListFactory.Instance;
         int pageSize = maxPageSize.HasValue ? Math.Min(parameters.GetPageSize(defaultPageSize), maxPageSize.Value) : parameters.GetPageSize(defaultPageSize);
-        // Stryker disable once all : parameters are validated by GetPageSize / extensions, logic ensures First/Last mutually exclusive
-        var isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
+        var isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
         var isAscending = direction == EricksonLopez.Pagination.Abstractions.SortDirection.Ascending;
 
         var builder = Builders<TDocument>.Filter;
@@ -182,12 +214,12 @@ public static class FindFluentPaginationExtensions
             find = isAscending ? find.Sort(sortBuilder.Ascending(fieldDef)) : find.Sort(sortBuilder.Descending(fieldDef));
         }
 
-        // Fetch one extra to determine HasNextPage
-        find = find.Limit(pageSize + 1);
+        // Fetch one extra to determine HasNextPage / HasPreviousPage
+        int probeLimit = pageSize < int.MaxValue ? pageSize + 1 : int.MaxValue;
+        find = find.Limit(probeLimit);
 
         var items = await find.ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        // Stryker disable once Equality : Count >= pageSize is equivalent if > is tested, if == we don't remove
         var hasMore = items.Count > pageSize;
         if (hasMore)
         {
@@ -199,26 +231,28 @@ public static class FindFluentPaginationExtensions
             items.Reverse();
         }
 
-        var compiledKey = EricksonLopez.Pagination.PaginationExpressionCache.GetOrCompile(keySelector);
+        var compiledKey = PaginationExpressionCache.GetOrCompile(keySelector);
+        var encoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
 
         string? startCursor = null;
         string? endCursor = null;
 
-        // Stryker disable once Equality, block : Count >= 0 is equivalent, !(Count > 0) is equivalent
         if (items.Count > 0)
         {
             var firstKeyValue = compiledKey(items[0]);
-            // Stryker disable once all : defensive, encoder provides default if null
-            if (!EqualityComparer<TKey>.Default.Equals(firstKeyValue, default)) startCursor = (cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault).Encode(firstKeyValue!.ToString());
+            if (firstKeyValue is not null)
+            {
+                startCursor = encoder.Encode(MongoCursorFormatting.FormatCursorValue(firstKeyValue));
+            }
 
             var lastKeyValue = compiledKey(items[^1]);
-            // Stryker disable once all : defensive, encoder provides default if null
-            if (!EqualityComparer<TKey>.Default.Equals(lastKeyValue, default)) endCursor = (cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault).Encode(lastKeyValue!.ToString());
+            if (lastKeyValue is not null)
+            {
+                endCursor = encoder.Encode(MongoCursorFormatting.FormatCursorValue(lastKeyValue));
+            }
         }
 
-        // Stryker disable once all : evaluated by logic branches that depend on backward/forward, testing covers endpoints
         var hasPreviousPage = isBackward ? hasMore : afterCursorValue != null;
-        // Stryker disable once all : evaluated by logic branches that depend on backward/forward, testing covers endpoints
         var hasNextPage = isBackward ? beforeCursorValue != null : hasMore;
 
         return factory.CreateCursorPagedList(items, null, startCursor, endCursor, hasPreviousPage, hasNextPage);

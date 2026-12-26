@@ -23,7 +23,6 @@ public sealed class User
     public string Name { get; set; } = string.Empty;
 }
 
-[Collection("MongoDB")]
 public class MongoQueryableExtensionsTests
 {
     [Fact]
@@ -104,7 +103,7 @@ public class MongoQueryableExtensionsTests
     {
         var users = new List<User> { new User { Id = 1, Name = "Alice" }, new User { Id = 3, Name = "Charlie" } };
         var query = new MockMongoQueryable<User>(users);
-        var result = await query.ToCursorPagedListAsync(u => u.Id, parameters: new CursorPaginationParameters { First = 10, Last = 10, After = EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault.Encode("1") });
+        var result = await query.ToCursorPagedListAsync(u => u.Id, parameters: new CursorPaginationParameters { First = 10, After = EricksonLopez.Pagination.HmacCursorEncoder.DevelopmentDefault.Encode("1") });
         result.Should().HaveCount(1);
         result[0].Id.Should().Be(3);
     }
@@ -215,9 +214,9 @@ public class MongoQueryableExtensionsTests
     public async Task ToCursorPagedListAsync_LastKeyNull_ThrowsInvalidOperationException()
     {
         var users = new List<User> { new User { Id = 1, Name = "Alice" }, new User { Id = 2, Name = null! } };
-        // By setting maxPageSize = 2 and fetching First = 2, we get both items. 
+        // By setting maxPageSize = 2 and fetching First = 2, we get both items.
         // We will just mock the list returned to have null LAST.
-        // Wait, MockMongoQueryable does sort. If we use Ascending, null is first. 
+        // Wait, MockMongoQueryable does sort. If we use Ascending, null is first.
         // Let's use Descending, so "Alice" is first and null is last.
         var query = new MockMongoQueryable<User>(users).OrderByDescending(u => u.Name);
         // Wait, if I explicitly pre-sort it, ToCursorPagedListAsync might apply ANOTHER OrderByDescending which works.

@@ -333,7 +333,7 @@ public class PaginationResultExtensionsTests
         };
         var ctxEmpty = new DefaultHttpContext();
         respEmpty.ApplyETagHeaders(ctxEmpty);
-        var expectedEmpty = "\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("1|10|null|0|0")), 0, 8).ToLowerInvariant() + "\"";
+        var expectedEmpty = "\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("1|10|null|null|0|0|null|null|0")), 0, 8).ToLowerInvariant() + "\"";
         ctxEmpty.Response.Headers.ETag.ToString().Should().Be(expectedEmpty);
 
         // 2. With items
@@ -347,7 +347,7 @@ public class PaginationResultExtensionsTests
         };
         var ctxItems = new DefaultHttpContext();
         respItems.ApplyETagHeaders(ctxItems);
-        var expectedItems = "\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("2|5|20|1|2|[\"itemA\",\"itemB\"]")), 0, 8).ToLowerInvariant() + "\"";
+        var expectedItems = "\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("2|5|20|null|1|0|null|null|2|[\"itemA\",\"itemB\"]")), 0, 8).ToLowerInvariant() + "\"";
         ctxItems.Response.Headers.ETag.ToString().Should().Be(expectedItems);
     }
 
@@ -375,6 +375,151 @@ public class PaginationResultExtensionsTests
         respEdges.ApplyETagHeaders(ctxEdges);
         var expectedEdges = "\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("c1|c2|1|0|1|[{\"cursor\":\"c1\",\"node\":\"itemA\"}]")), 0, 8).ToLowerInvariant() + "\"";
         ctxEdges.Response.Headers.ETag.ToString().Should().Be(expectedEdges);
+    }
+
+    [Fact]
+    public void ApplyETagHeaders_WithNullAndEmptyItems_ComputesDeterministicETag()
+    {
+        var respNullItems = new PagedResponse<string>
+        {
+            Page = 1,
+            PageSize = 10,
+            TotalCount = 0,
+            HasNextPage = false,
+            Items = null!
+        };
+        var ctxNull = new DefaultHttpContext();
+        respNullItems.ApplyETagHeaders(ctxNull);
+        ctxNull.Response.Headers.ETag.ToString().Should().NotBeEmpty();
+
+        var respEmptyItems = new PagedResponse<string>
+        {
+            Page = 1,
+            PageSize = 10,
+            TotalCount = 0,
+            HasNextPage = false,
+            Items = []
+        };
+        var ctxEmpty = new DefaultHttpContext();
+        respEmptyItems.ApplyETagHeaders(ctxEmpty);
+        ctxEmpty.Response.Headers.ETag.ToString().Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ApplyETagHeaders_WithNullAndEmptyEdges_ComputesDeterministicETag()
+    {
+        var respNullEdges = new CursorPagedResponse<string>
+        {
+            PageInfo = new RelayPageInfo { StartCursor = null, EndCursor = null, HasNextPage = false, HasPreviousPage = false },
+            Edges = null!
+        };
+        var ctxNull = new DefaultHttpContext();
+        respNullEdges.ApplyETagHeaders(ctxNull);
+        ctxNull.Response.Headers.ETag.ToString().Should().NotBeEmpty();
+
+        var respEmptyEdges = new CursorPagedResponse<string>
+        {
+            PageInfo = new RelayPageInfo { StartCursor = null, EndCursor = null, HasNextPage = false, HasPreviousPage = false },
+            Edges = []
+        };
+        var ctxEmpty = new DefaultHttpContext();
+        respEmptyEdges.ApplyETagHeaders(ctxEmpty);
+        ctxEmpty.Response.Headers.ETag.ToString().Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ApplyETagHeaders_WhenMaxAgeIsNull_SetsPrivateNoCache()
+    {
+        var resp = new PagedResponse<string> { Page = 1, PageSize = 10, Items = new[] { "A" } };
+        var ctx = new DefaultHttpContext();
+
+        resp.ApplyETagHeaders(ctx, maxAge: null);
+
+        ctx.Response.Headers.CacheControl.ToString().Should().Be("private, no-cache");
+    }
+
+    [Theory]
+    [InlineData("*")]
+    [InlineData("W/{ETAG}")]
+    [InlineData("\"other-tag\", {ETAG}")]
+    public void ApplyETagHeaders_Rfc9110IfNoneMatch_MatchesWildcardWeakAndMultiTag(string headerTemplate)
+    {
+        var resp = new PagedResponse<string> { Page = 1, PageSize = 10, TotalPages = 2, HasNextPage = true, Items = new[] { "A" } };
+        var ctx1 = new DefaultHttpContext();
+        resp.ApplyETagHeaders(ctx1);
+        var etag = ctx1.Response.Headers.ETag.ToString();
+
+        var ctx2 = new DefaultHttpContext();
+        ctx2.Request.Headers.IfNoneMatch = headerTemplate.Replace("{ETAG}", etag, StringComparison.Ordinal);
+
+        resp.ApplyETagHeaders(ctx2).Should().BeTrue();
+    }
+
+    [Fact]
+    public void PagedResponse_ETag_DiffersWhenTotalPagesHasPreviousOrUrlsChange()
+    {
+        var baseResp = new PagedResponse<string>
+        {
+            Page = 2,
+            PageSize = 10,
+            TotalCount = 30,
+            TotalPages = 3,
+            HasNextPage = true,
+            HasPreviousPage = true,
+            NextPageUrl = "/items?page=3",
+            PreviousPageUrl = "/items?page=1",
+            Items = new[] { "A" }
+        };
+        var ctxBase = new DefaultHttpContext();
+        baseResp.ApplyETagHeaders(ctxBase);
+        var baseEtag = ctxBase.Response.Headers.ETag.ToString();
+
+        var c1 = new DefaultHttpContext();
+        new PagedResponse<string> { Page = 2, PageSize = 10, TotalCount = 30, TotalPages = 4, HasNextPage = true, HasPreviousPage = true, NextPageUrl = "/items?page=3", PreviousPageUrl = "/items?page=1", Items = new[] { "A" } }.ApplyETagHeaders(c1);
+        c1.Response.Headers.ETag.ToString().Should().NotBe(baseEtag);
+
+        var c2 = new DefaultHttpContext();
+        new PagedResponse<string> { Page = 2, PageSize = 10, TotalCount = 30, TotalPages = 3, HasNextPage = true, HasPreviousPage = false, NextPageUrl = "/items?page=3", PreviousPageUrl = "/items?page=1", Items = new[] { "A" } }.ApplyETagHeaders(c2);
+        c2.Response.Headers.ETag.ToString().Should().NotBe(baseEtag);
+
+        var c3 = new DefaultHttpContext();
+        new PagedResponse<string> { Page = 2, PageSize = 10, TotalCount = 30, TotalPages = 3, HasNextPage = true, HasPreviousPage = true, NextPageUrl = "/items?page=4", PreviousPageUrl = "/items?page=1", Items = new[] { "A" } }.ApplyETagHeaders(c3);
+        c3.Response.Headers.ETag.ToString().Should().NotBe(baseEtag);
+
+        var c4 = new DefaultHttpContext();
+        new PagedResponse<string> { Page = 2, PageSize = 10, TotalCount = 30, TotalPages = 3, HasNextPage = true, HasPreviousPage = true, NextPageUrl = "/items?page=3", PreviousPageUrl = "/items?page=0", Items = new[] { "A" } }.ApplyETagHeaders(c4);
+        c4.Response.Headers.ETag.ToString().Should().NotBe(baseEtag);
+    }
+
+    [Fact]
+    public void ApplyETagHeaders_WhenNegativeMaxAge_MalformedClientHeader_OrUnparseableCustomETag_HandlesGracefully()
+    {
+        var resp = new PagedResponse<string> { Page = 1, PageSize = 10, Items = new[] { "A" } };
+
+        // Negative maxAge must clamp to 0
+        var negMaxAgeCtx = new DefaultHttpContext();
+        resp.ApplyETagHeaders(negMaxAgeCtx, maxAge: TimeSpan.FromSeconds(-30));
+        negMaxAgeCtx.Response.Headers.CacheControl.ToString().Should().Be("private, max-age=0");
+
+        // Malformed client If-None-Match header (unquoted token) -> TryParseList returns false -> false
+        var malformedHeaderCtx = new DefaultHttpContext();
+        malformedHeaderCtx.Request.Headers.IfNoneMatch = "unquoted-not-valid-etag";
+        resp.ApplyETagHeaders(malformedHeaderCtx).Should().BeFalse();
+
+        // Empty list header -> clientETags.Count == 0 -> false
+        var emptyListCtx = new DefaultHttpContext();
+        emptyListCtx.Request.Headers.IfNoneMatch = ",";
+        resp.ApplyETagHeaders(emptyListCtx).Should().BeFalse();
+
+        // Unparseable custom ETag -> falls back to ordinal string comparison
+        var customOptions = new PaginationETagOptions { CustomETagFactory = _ => "bad \" inner" };
+        var matchingFallbackCtx = new DefaultHttpContext();
+        matchingFallbackCtx.Request.Headers.IfNoneMatch = "\"bad \" inner\"";
+        resp.ApplyETagHeaders(matchingFallbackCtx, etagOptions: customOptions).Should().BeTrue();
+
+        var mismatchingFallbackCtx = new DefaultHttpContext();
+        mismatchingFallbackCtx.Request.Headers.IfNoneMatch = "\"other\"";
+        resp.ApplyETagHeaders(mismatchingFallbackCtx, etagOptions: customOptions).Should().BeFalse();
     }
 }
 

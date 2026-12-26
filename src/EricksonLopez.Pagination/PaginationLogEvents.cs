@@ -4,12 +4,13 @@ using Microsoft.Extensions.Logging;
 
 namespace EricksonLopez.Pagination;
 
-// Stryker disable all : Structured logging events
 /// <summary>
 /// Provides structured logging event identifiers and helper methods for cursor pagination events.
 /// </summary>
 public static partial class PaginationLogEvents
 {
+    private const int MaxLoggedCursorLength = 128;
+
     /// <summary>
     /// Represents an event indicating that a time-limited cursor has expired.
     /// </summary>
@@ -31,10 +32,10 @@ public static partial class PaginationLogEvents
     /// <param name="logger">The logger instance to write to.</param>
     /// <param name="cursor">The expired opaque cursor string.</param>
     /// <param name="expiredAt">The timestamp at which the cursor expired.</param>
-    public static void LogCursorExpired(ILogger? logger, string? cursor, System.DateTimeOffset expiredAt)
+    public static void LogCursorExpired(ILogger? logger, string? cursor, DateTimeOffset expiredAt)
     {
-        if (logger == null || !logger.IsEnabled(LogLevel.Warning)) return;
-        logger.Log(LogLevel.Warning, CursorExpired, "Pagination cursor '{Cursor}' expired at {ExpiredAt:O}.", cursor, expiredAt);
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning)) return;
+        LogCursorExpiredCore(logger, SanitizeForLog(cursor), expiredAt);
     }
 
     /// <summary>
@@ -44,8 +45,8 @@ public static partial class PaginationLogEvents
     /// <param name="cursor">The tampered opaque cursor string.</param>
     public static void LogCursorTampered(ILogger? logger, string? cursor)
     {
-        if (logger == null || !logger.IsEnabled(LogLevel.Warning)) return;
-        logger.Log(LogLevel.Warning, CursorTampered, "Pagination cursor '{Cursor}' failed HMAC signature validation. Possible tampering.", cursor);
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning)) return;
+        LogCursorTamperedCore(logger, SanitizeForLog(cursor));
     }
 
     /// <summary>
@@ -56,10 +57,39 @@ public static partial class PaginationLogEvents
     /// <param name="nonce">The nonce embedded in the cursor that was already consumed.</param>
     public static void LogCursorReplayed(ILogger? logger, string? cursor, string? nonce)
     {
-        if (logger == null || !logger.IsEnabled(LogLevel.Warning)) return;
-        logger.Log(LogLevel.Warning, CursorReplayed, "Pagination cursor '{Cursor}' with nonce '{Nonce}' has already been consumed (replay attack detected).", cursor, nonce);
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning)) return;
+        LogCursorReplayedCore(logger, SanitizeForLog(cursor), SanitizeForLog(nonce));
     }
-    // Stryker restore all
+
+    [LoggerMessage(
+        EventId = 1001,
+        EventName = nameof(CursorExpired),
+        Level = LogLevel.Warning,
+        Message = "Pagination cursor '{Cursor}' expired at {ExpiredAt:O}.")]
+    private static partial void LogCursorExpiredCore(ILogger logger, string? cursor, DateTimeOffset expiredAt);
+
+    [LoggerMessage(
+        EventId = 1002,
+        EventName = nameof(CursorTampered),
+        Level = LogLevel.Warning,
+        Message = "Pagination cursor '{Cursor}' failed HMAC signature validation. Possible tampering.")]
+    private static partial void LogCursorTamperedCore(ILogger logger, string? cursor);
+
+    [LoggerMessage(
+        EventId = 1003,
+        EventName = nameof(CursorReplayed),
+        Level = LogLevel.Warning,
+        Message = "Pagination cursor '{Cursor}' with nonce '{Nonce}' has already been consumed (replay attack detected).")]
+    private static partial void LogCursorReplayedCore(ILogger logger, string? cursor, string? nonce);
+
+    private static string? SanitizeForLog(string? value)
+    {
+        if (value is null) return null;
+
+        string truncated = value.Length > MaxLoggedCursorLength
+            ? string.Concat(value.AsSpan(0, MaxLoggedCursorLength), "...[truncated]")
+            : value;
+
+        return truncated.Replace('\r', ' ').Replace('\n', ' ');
+    }
 }
-
-

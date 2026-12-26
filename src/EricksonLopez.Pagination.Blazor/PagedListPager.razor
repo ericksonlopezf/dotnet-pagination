@@ -2,9 +2,10 @@
 @using EricksonLopez.Pagination.Abstractions
 @namespace EricksonLopez.Pagination.Blazor
 @using Microsoft.AspNetCore.Components
+@using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Options
 
-@inject IOptions<PaginationUIOptions>? UIOptions
+@inject IServiceProvider ServiceProvider
 
 @if (HeadlessTemplate != null)
 {
@@ -12,61 +13,56 @@
 }
 else if (ShouldShowPager)
 {
-    @if (PagedList != null)
-    {
-        <nav aria-label="Page navigation" aria-live="polite" class="@EffectiveContainerClass">
+    var pagedList = PagedList!;
+    <nav aria-label="Page navigation" aria-live="polite" class="@EffectiveContainerClass">
         <ul class="@EffectiveListClass @EffectivePaginationClass">
-            @if (ShowFirstLast && PagedList.TotalPages.HasValue)
+            @if (ShowFirstLast && pagedList.TotalPages.HasValue)
             {
-                <li class="@EffectiveItemClass @(PagedList.HasPreviousPage && !IsLoading ? "" : EffectiveDisabledClass)">
-                    <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(1)" disabled="@(!PagedList.HasPreviousPage || IsLoading)" aria-label="First" aria-busy="@(IsLoading ? "true" : "false")">
+                <li class="@EffectiveItemClass @(pagedList.HasPreviousPage && !IsLoading ? "" : EffectiveDisabledClass)">
+                    <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(1)" disabled="@(!pagedList.HasPreviousPage || IsLoading)" aria-disabled="@(!pagedList.HasPreviousPage || IsLoading ? "true" : null)" aria-label="First" aria-busy="@(IsLoading ? "true" : "false")">
                         <span aria-hidden="true">&laquo;&laquo;</span>
                     </button>
                 </li>
             }
 
-            <li class="@EffectiveItemClass @(PagedList.HasPreviousPage && !IsLoading ? "" : EffectiveDisabledClass)">
-                <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(PagedList.Page - 1)" disabled="@(!PagedList.HasPreviousPage || IsLoading)" aria-label="Previous" aria-busy="@(IsLoading ? "true" : "false")">
+            <li class="@EffectiveItemClass @(pagedList.HasPreviousPage && !IsLoading ? "" : EffectiveDisabledClass)">
+                <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(pagedList.Page > 1 ? pagedList.Page - 1 : 1)" disabled="@(!pagedList.HasPreviousPage || IsLoading)" aria-disabled="@(!pagedList.HasPreviousPage || IsLoading ? "true" : null)" aria-label="Previous" aria-busy="@(IsLoading ? "true" : "false")">
                     <span aria-hidden="true">&laquo;</span>
                 </button>
             </li>
 
-            @if (_visiblePages != null)
+            @foreach (var pageNumber in _visiblePages!)
             {
-                foreach (var pageNumber in _visiblePages)
+                if (pageNumber == -1)
                 {
-                    if (pageNumber == -1)
-                    {
-                        <li class="@EffectiveItemClass @EffectiveDisabledClass"><span class="@EffectiveLinkClass" aria-label="More pages">...</span></li>
-                    }
-                    else
-                    {
-                        <li class="@EffectiveItemClass @(PagedList.Page == pageNumber ? EffectiveActiveClass : "") @(IsLoading ? EffectiveDisabledClass : "")" aria-setsize="@(PagedList.TotalPages ?? -1)" aria-posinset="@pageNumber">
-                            <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(pageNumber)" disabled="@IsLoading" aria-current="@(PagedList.Page == pageNumber ? "page" : null)" aria-busy="@(IsLoading ? "true" : "false")">
-                                @pageNumber
-                            </button>
-                        </li>
-                    }
+                    <li class="@EffectiveItemClass @EffectiveDisabledClass"><span class="@EffectiveLinkClass" aria-label="More pages">...</span></li>
+                }
+                else
+                {
+                    <li class="@EffectiveItemClass @(pagedList.Page == pageNumber ? EffectiveActiveClass : "") @(IsLoading ? EffectiveDisabledClass : "")" aria-setsize="@(pagedList.TotalPages ?? -1)" aria-posinset="@pageNumber">
+                        <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(pageNumber)" disabled="@IsLoading" aria-disabled="@(IsLoading ? "true" : null)" aria-current="@(pagedList.Page == pageNumber ? "page" : null)" aria-busy="@(IsLoading ? "true" : "false")">
+                            @pageNumber
+                        </button>
+                    </li>
                 }
             }
 
-            <li class="@EffectiveItemClass @(PagedList.HasNextPage && !IsLoading ? "" : EffectiveDisabledClass)">
-                <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(PagedList.Page + 1)" disabled="@(!PagedList.HasNextPage || IsLoading)" aria-label="Next" aria-busy="@(IsLoading ? "true" : "false")">
+            <li class="@EffectiveItemClass @(pagedList.HasNextPage && !IsLoading ? "" : EffectiveDisabledClass)">
+                <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage(pagedList.Page < int.MaxValue ? pagedList.Page + 1 : int.MaxValue)" disabled="@(!pagedList.HasNextPage || IsLoading)" aria-disabled="@(!pagedList.HasNextPage || IsLoading ? "true" : null)" aria-label="Next" aria-busy="@(IsLoading ? "true" : "false")">
                     <span aria-hidden="true">&raquo;</span>
                 </button>
             </li>
 
-            @if (ShowFirstLast && PagedList.TotalPages.HasValue)
+            @if (ShowFirstLast && pagedList.TotalPages.HasValue)
             {
-                <li class="@EffectiveItemClass @(PagedList.HasNextPage && !IsLoading ? "" : EffectiveDisabledClass)">
-                    <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage((int)Math.Min(PagedList.TotalPages.Value, int.MaxValue))" disabled="@(!PagedList.HasNextPage || IsLoading)" aria-label="Last" aria-busy="@(IsLoading ? "true" : "false")">
+                <li class="@EffectiveItemClass @(pagedList.HasNextPage && !IsLoading ? "" : EffectiveDisabledClass)">
+                    <button type="button" class="@EffectiveLinkClass" @onclick="() => GoToPage((int)Math.Min(pagedList.TotalPages.Value, int.MaxValue))" disabled="@(!pagedList.HasNextPage || IsLoading)" aria-disabled="@(!pagedList.HasNextPage || IsLoading ? "true" : null)" aria-label="Last" aria-busy="@(IsLoading ? "true" : "false")">
                         <span aria-hidden="true">&raquo;&raquo;</span>
                     </button>
                 </li>
             }
         </ul>
     </nav>
-    }
 }
 
 @code {
@@ -166,7 +162,7 @@ else if (ShouldShowPager)
     //   2. If the Preset changed (e.g., from Bootstrap to Tailwind), the overridden values stayed.
     // The computed property approach correctly resolves the priority chain on every render:
     //   explicit [Parameter] > Preset > IOptions<PaginationUIOptions> > empty string.
-    private PaginationUIOptions? EffectivePreset => Preset ?? UIOptions?.Value;
+    private PaginationUIOptions? EffectivePreset => Preset ?? ServiceProvider.GetService<IOptions<PaginationUIOptions>>()?.Value;
     private string EffectiveContainerClass  => !string.IsNullOrEmpty(ContainerClass)  ? ContainerClass  : EffectivePreset?.ContainerClass  ?? "";
     private string EffectivePaginationClass => !string.IsNullOrEmpty(PaginationClass) ? PaginationClass : EffectivePreset?.PaginationClass ?? "";
     private string EffectiveListClass       => !string.IsNullOrEmpty(ListClass)       ? ListClass       : EffectivePreset?.ListClass       ?? "";
@@ -258,10 +254,8 @@ else if (ShouldShowPager)
 
     private void CalculateVisiblePages()
     {
-        // Maximum capacity: MaxVisiblePages page links + first + last boundary + 2 ellipsis (-1) markers.
-        // Pre-allocating with this capacity avoids the List<int>'s internal array copies that occur when
-        // items are added one-by-one starting from the default capacity of 4.
-        var requiredCapacity = MaxVisiblePages + 4;
+        int maxVisible = Math.Max(0, MaxVisiblePages);
+        int requiredCapacity = (int)Math.Min((long)maxVisible + 4L, 1024L);
         if (_visiblePages == null) _visiblePages = new List<int>(requiredCapacity);
         else _visiblePages.Clear();
 
@@ -274,42 +268,47 @@ else if (ShouldShowPager)
             return;
         }
 
-        int current = PagedList.Page;
-        // NOTE: TotalPages is long? to support tables with > 2B rows. We truncate to int here
-        // because the pager UI uses int-based page numbers. Tables with more than int.MaxValue
-        // pages (billions of rows with pageSize=1) will have the 'Last' button capped at 2,147,483,647.
-        // For such extreme datasets, offset-based pagination is unsuitable anyway — use cursor pagination instead.
-        int total = (int)Math.Min(PagedList.TotalPages.Value, int.MaxValue);
-
-        if (total <= MaxVisiblePages)
+        long totalPages = Math.Max(0L, PagedList.TotalPages.Value);
+        if (totalPages == 0L || maxVisible == 0)
         {
-            for (int i = 1; i <= total; i++) _visiblePages.Add(i);
             return;
         }
 
-        int start = Math.Max(1, current - MaxVisiblePages / 2);
-        int end = Math.Min(total, start + MaxVisiblePages - 1);
+        // NOTE: TotalPages is long? to support tables with > 2B rows. Window boundaries use
+        // 64-bit arithmetic to avoid overflow when TotalPages, Page, or MaxVisiblePages approach int.MaxValue.
+        long maxPages = maxVisible;
+        long total = Math.Min(totalPages, int.MaxValue);
+        long current = Math.Clamp((long)PagedList.Page, 1L, total);
 
-        if (end - start + 1 < MaxVisiblePages)
+        if (total <= maxPages)
         {
-            start = Math.Max(1, end - MaxVisiblePages + 1);
+            for (int i = 1; i <= (int)total; i++) _visiblePages.Add(i);
+            return;
         }
 
-        if (start > 1)
+        long start = Math.Max(1L, current - maxPages / 2L);
+        long end = Math.Min(total, start + maxPages - 1L);
+
+        if (end - start + 1L < maxPages)
+        {
+            start = Math.Max(1L, end - maxPages + 1L);
+        }
+
+        if (start > 1L)
         {
             _visiblePages.Add(1);
-            if (start > 2) _visiblePages.Add(-1); // ellipsis
+            if (start > 2L) _visiblePages.Add(-1); // ellipsis
         }
 
-        for (int i = start; i <= end; i++)
+        for (long i = start; i <= end; i++)
         {
-            _visiblePages.Add(i);
+            _visiblePages.Add((int)i);
         }
 
         if (end < total)
         {
-            if (end < total - 1) _visiblePages.Add(-1); // ellipsis
-            _visiblePages.Add(total);
+            if (end < total - 1L) _visiblePages.Add(-1); // ellipsis
+            _visiblePages.Add((int)total);
         }
     }
 

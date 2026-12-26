@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.ApiExplorer;
 namespace EricksonLopez.Pagination.OpenApi;
 
 /// <summary>
-/// A shared utility for detecting pagination parameters in OpenAPI operations.
+/// Provides detection utilities for pagination parameters in OpenAPI operations.
 /// </summary>
 
 internal static class OpenApiParameterDetector

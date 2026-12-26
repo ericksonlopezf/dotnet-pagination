@@ -9,8 +9,14 @@ using System.Text.RegularExpressions;
 
 namespace EricksonLopez.Pagination.Benchmarks.Runner;
 
+/// <summary>
+/// Provides markdown generation utilities that transform BenchmarkDotNet output tables into executive benchmark documentation and Mermaid charts.
+/// </summary>
 public static class MarkdownGenerator
 {
+    /// <summary>
+    /// Generates aggregated markdown reports and visual charts from BenchmarkDotNet execution artifacts.
+    /// </summary>
     public static void Generate()
     {
         var artifactsDir = Path.Combine(Directory.GetCurrentDirectory(), "BenchmarkDotNet.Artifacts", "results");
@@ -133,7 +139,7 @@ public static class MarkdownGenerator
     private static void ProcessBenchmarkFile(StreamWriter writer, string mdFile, string titleName)
     {
         var blocks = ParseMarkdownTableBlocks(mdFile);
-        if (!blocks.Any())
+        if (blocks.Count == 0)
         {
             // Just write original if we fail to parse
             writer.WriteLine(File.ReadAllText(mdFile));
@@ -159,8 +165,8 @@ public static class MarkdownGenerator
         {
             var block = blocks[i];
             var validRows = block.Rows.Where(x => x.MeanUs > 0).ToList();
-            var minMean = validRows.Any() ? validRows.Min(x => x.MeanUs) : 0;
-            var maxMean = validRows.Any() ? validRows.Max(x => x.MeanUs) : 0;
+            var minMean = validRows.Count > 0 ? validRows.Min(x => x.MeanUs) : 0;
+            var maxMean = validRows.Count > 0 ? validRows.Max(x => x.MeanUs) : 0;
 
             foreach (var row in block.Rows)
             {
@@ -313,7 +319,7 @@ public static class MarkdownGenerator
             if (string.IsNullOrWhiteSpace(line.Replace("|", "")))
             {
                 // Empty row block separator
-                if (currentBlock != null && currentBlock.Rows.Any())
+                if (currentBlock != null && currentBlock.Rows.Count > 0)
                 {
                     blocks.Add(currentBlock);
                     currentBlock = null;
@@ -363,7 +369,7 @@ public static class MarkdownGenerator
             });
         }
 
-        if (currentBlock != null && currentBlock.Rows.Any())
+        if (currentBlock != null && currentBlock.Rows.Count > 0)
         {
             blocks.Add(currentBlock);
         }

@@ -52,7 +52,7 @@ public class QueryableExtensionsApproximateCountMockTests
 
         public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
         {
-            if (CommandText != null && CommandText.Contains("pg_class"))
+            if (CommandText != null && (CommandText.Contains("pg_class") || CommandText.Contains("sys.dm_db_partition_stats")))
             {
                 if (_exceptionToThrow != null) throw _exceptionToThrow;
                 return Task.FromResult<object?>(_returnValue);
@@ -176,6 +176,23 @@ public class QueryableExtensionsApproximateCountMockTests
         }
     }
 
+    private class FakeSqlServerDatabaseProvider : Microsoft.EntityFrameworkCore.Storage.IDatabaseProvider
+    {
+        public string Name => "Microsoft.EntityFrameworkCore.SqlServer";
+        public bool IsConfigured(Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions options) => true;
+    }
+
+    private class MockSqlServerDbContext : DbContext
+    {
+        public MockSqlServerDbContext() { }
+        public DbSet<TestEntity> Entities { get; set; } = null!;
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        {
+            optionsBuilder.UseSqlite($"DataSource=file:{Guid.NewGuid()}?mode=memory&cache=shared");
+            optionsBuilder.ReplaceService<Microsoft.EntityFrameworkCore.Storage.IDatabaseProvider, FakeSqlServerDatabaseProvider>();
+        }
+    }
+
     private static IQueryable<TestEntity> CreateMockQueryable(DbContext ctx, int expectedFallbackCount = 0)
     {
         // Add dummy records if we need fallback to return a non-zero count (SQLite real execution)
@@ -246,6 +263,114 @@ public class QueryableExtensionsApproximateCountMockTests
         var parameters = new PaginationParametersBuilder().WithPage(1).WithPageSize(10).Build();
         var result = await mockQueryable.ToPagedListAsync(parameters, useApproximateCount: true);
         result.TotalCount.Should().Be(42);
+    }
+
+    [Fact]
+    public async Task GetTotalCountAsync_SqlServerProvider_ReturnsApproxCount()
+    {
+        var ctx = new MockSqlServerDbContext();
+        var mockConnection = new MockDbConnection(ctx.Database.GetDbConnection(), 75L, null);
+        ctx.Database.GetService<IRelationalConnection>().SetDbConnection(mockConnection, false);
+
+        var mockQueryable = CreateMockQueryable(ctx);
+        var parameters = new PaginationParametersBuilder().WithPage(1).WithPageSize(10).Build();
+        var result = await mockQueryable.ToPagedListAsync(parameters, useApproximateCount: true);
+        result.TotalCount.Should().Be(75L);
+    }
+
+    private sealed class FakeNullProvider : Microsoft.EntityFrameworkCore.Storage.IDatabaseProvider
+    {
+        public string Name => null!;
+        public bool IsConfigured(IDbContextOptions options) => true;
+    }
+
+    private sealed class MockNullProviderDbContext : DbContext
+    {
+        public DbSet<TestEntity> Entities { get; set; } = null!;
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        {
+            optionsBuilder.UseSqlite($"DataSource=file:{Guid.NewGuid()}?mode=memory&cache=shared");
+            optionsBuilder.ReplaceService<Microsoft.EntityFrameworkCore.Storage.IDatabaseProvider, FakeNullProvider>();
+        }
+    }
+
+    private sealed class FakeDbException : DbException
+    {
+        public FakeDbException(string message) : base(message) { }
+    }
+
+    private sealed class UnmappedDto
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class InfrastructureQueryableWrapper<T> : IOrderedQueryable<T>, System.Collections.Generic.IAsyncEnumerable<T>, IInfrastructure<IServiceProvider>
+    {
+        private readonly IQueryable<T> _inner;
+        public InfrastructureQueryableWrapper(IQueryable<T> inner, IServiceProvider serviceProvider)
+        {
+            _inner = inner;
+            Instance = serviceProvider;
+        }
+
+        public IServiceProvider Instance { get; }
+        public Type ElementType => _inner.ElementType;
+        public System.Linq.Expressions.Expression Expression => _inner.Expression;
+        public IQueryProvider Provider => _inner.Provider;
+        public System.Collections.Generic.IEnumerator<T> GetEnumerator() => _inner.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => _inner.GetEnumerator();
+        public System.Collections.Generic.IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            ((System.Collections.Generic.IAsyncEnumerable<T>)_inner).GetAsyncEnumerator(cancellationToken);
+    }
+
+    [Fact]
+    public void BuildRowValuePredicate_WithWhitespaceColumnName_ThrowsArgumentException()
+    {
+        Action act = () => PostgreSqlPaginationExtensions.BuildRowValuePredicate(
+            new[] { "   " },
+            new object[] { 1 },
+            lessThan: false);
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task GetTotalCountAsync_ProjectedApproximateCount_AndUnmappedDto_AndDbException_AndNullProvider_CoversAllBranches()
+    {
+        using var ctx = new MockDbContext();
+        var mockConnection = new MockDbConnection(ctx.Database.GetDbConnection(), 50L, null);
+        ctx.Database.GetService<IRelationalConnection>().SetDbConnection(mockConnection, false);
+        var query = CreateMockQueryable(ctx, expectedFallbackCount: 3);
+        var parameters = new PaginationParametersBuilder().WithPage(1).WithPageSize(10).Build();
+
+        // Projected overload with useApproximateCount: true (QueryableExtensions.cs:165)
+        var projectedApprox = await query.ToPagedListAsync(e => e.Id, parameters, useApproximateCount: true);
+        projectedApprox.TotalCount.Should().Be(50L);
+
+        // Projected overload with useApproximateCount: false (QueryableExtensions.cs:165 false branch)
+        var projectedExact = await query.ToPagedListAsync(e => e.Id, parameters, useApproximateCount: false);
+        projectedExact.TotalCount.Should().Be(3L);
+
+        // Unmapped DTO queryable exposing DbContext service provider (FindEntityType returns null -> entityType?.GetTableName() hits null branch -> fallback to LongCountAsync)
+        var innerProjected = ctx.Entities.OrderBy(e => e.Id).Select(e => new UnmappedDto { Id = e.Id });
+        var infraUnmapped = new InfrastructureQueryableWrapper<UnmappedDto>(innerProjected, ((IInfrastructure<IServiceProvider>)ctx).Instance);
+        var unmappedResult = await infraUnmapped.ToPagedListAsync(parameters, useApproximateCount: true);
+        unmappedResult.TotalCount.Should().Be(3L);
+
+        // DbException fallback (QueryableExtensions.cs:790)
+        using var ctxDbEx = new MockDbContext();
+        var errConn = new MockDbConnection(ctxDbEx.Database.GetDbConnection(), 0L, new FakeDbException("simulated db error"));
+        ctxDbEx.Database.GetService<IRelationalConnection>().SetDbConnection(errConn, false);
+        var queryDbEx = CreateMockQueryable(ctxDbEx, expectedFallbackCount: 4);
+        var dbExResult = await queryDbEx.ToPagedListAsync(parameters, useApproximateCount: true);
+        dbExResult.TotalCount.Should().Be(4L);
+
+        // Null ProviderName -> NotSupportedException rethrown as ArgumentException with 'unknown'
+        using var ctxNullProv = new MockNullProviderDbContext();
+        var queryNullProv = CreateMockQueryable(ctxNullProv, expectedFallbackCount: 2);
+        Func<Task> actNullProv = () => queryNullProv.ToPagedListAsync(parameters, useApproximateCount: true);
+        await actNullProv.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*unknown*");
     }
 }
 

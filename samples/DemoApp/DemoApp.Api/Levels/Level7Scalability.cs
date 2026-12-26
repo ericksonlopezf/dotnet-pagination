@@ -14,18 +14,13 @@ using Microsoft.Data.Sqlite;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 7 — Scalability with Dapper.
-/// Demonstrates: ToPagedListAsync with Dapper (countTotal=true and false),
-/// ToPagedAsyncEnumerable with Dapper, and additional user parameter handling.
-/// </summary>
 public static class Level7Scalability
 {
     public static void MapLevel7Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level7").WithTags("Level 7 - Scalability (Dapper)");
 
-        // ─── 7a. Dapper with COUNT — double result set ───────────────────────
+        // 7a. Dapper with COUNT — double result set
         group.MapGet("/products/dapper-counted", async (
             [AsParameters] PaginationParameters pagination) =>
         {
@@ -56,7 +51,7 @@ public static class Level7Scalability
         })
         .WithSummary("Dapper countTotal=true: 2-result-set SQL (COUNT + SELECT) with automated parameters");
 
-        // ─── 7b. Dapper without COUNT — single result set ────────────────────
+        // 7b. Dapper without COUNT — single result set
         group.MapGet("/products/dapper", async (
             [AsParameters] PaginationParameters pagination) =>
         {
@@ -80,7 +75,7 @@ public static class Level7Scalability
         })
         .WithSummary("Dapper countTotal=false: 1-result-set SQL with @__Pagination_Limit__ and @__Pagination_Skip__");
 
-        // ─── 7c. Dapper with additional user parameters ──────────────────────
+        // 7c. Dapper with additional user parameters
         group.MapGet("/products/dapper-filtered", async (
             [AsParameters] PaginationParameters pagination,
             string? searchTerm) =>
@@ -112,7 +107,7 @@ public static class Level7Scalability
         })
         .WithSummary("Dapper with additional parameters: user parameters combined with automated pagination parameters");
 
-        // ─── 7d. Dapper streaming — IAsyncEnumerable ─────────────────────────
+        // 7d. Dapper streaming — IAsyncEnumerable
         group.MapGet("/products/dapper-stream", (
             [AsParameters] PaginationParameters pagination) =>
         {
@@ -141,7 +136,7 @@ public static class Level7Scalability
         })
         .WithSummary("Dapper ToPagedAsyncEnumerable: streaming from raw SQL without list materialization");
 
-        // ─── 7e. Dapper Keyset Pagination with DapperKeysetBuilder ───────────
+        // 7e. Dapper Keyset Pagination with DapperKeysetBuilder
         group.MapGet("/products/dapper-keyset", async (
             [AsParameters] CursorPaginationParameters cursor) =>
         {

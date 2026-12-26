@@ -1,9 +1,11 @@
+@using System.Threading
 @using EricksonLopez.Pagination.Abstractions
 @namespace EricksonLopez.Pagination.Blazor
 @using Microsoft.AspNetCore.Components
+@using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Options
 
-@inject IOptions<PaginationUIOptions>? UIOptions
+@inject IServiceProvider ServiceProvider
 
 @if (PagedList != null && (PagedList.HasPreviousPage || PagedList.HasNextPage || AlwaysShow))
 {
@@ -16,13 +18,13 @@
         <nav aria-label="Page navigation" aria-live="polite" class="@EffectiveContainerClass">
             <ul class="@EffectiveListClass @EffectivePaginationClass">
                 <li class="@EffectiveItemClass @(PagedList.HasPreviousPage && !IsLoading ? "" : EffectiveDisabledClass)">
-                    <button type="button" class="@EffectiveLinkClass" @onclick="GoPreviousAsync" disabled="@(!PagedList.HasPreviousPage || IsLoading)" aria-label="Previous" aria-busy="@(IsLoading ? "true" : "false")">
+                    <button type="button" class="@EffectiveLinkClass" @onclick="GoPreviousAsync" disabled="@(!PagedList.HasPreviousPage || IsLoading)" aria-disabled="@(!PagedList.HasPreviousPage || IsLoading ? "true" : null)" aria-label="Previous" aria-busy="@(IsLoading ? "true" : "false")">
                         <span aria-hidden="true">&laquo; Previous</span>
                     </button>
                 </li>
 
                 <li class="@EffectiveItemClass @(PagedList.HasNextPage && !IsLoading ? "" : EffectiveDisabledClass)">
-                    <button type="button" class="@EffectiveLinkClass" @onclick="GoNextAsync" disabled="@(!PagedList.HasNextPage || IsLoading)" aria-label="Next" aria-busy="@(IsLoading ? "true" : "false")">
+                    <button type="button" class="@EffectiveLinkClass" @onclick="GoNextAsync" disabled="@(!PagedList.HasNextPage || IsLoading)" aria-disabled="@(!PagedList.HasNextPage || IsLoading ? "true" : null)" aria-label="Next" aria-busy="@(IsLoading ? "true" : "false")">
                         <span aria-hidden="true">Next &raquo;</span>
                     </button>
                 </li>
@@ -98,7 +100,7 @@
     [Parameter]
     public PaginationUIOptions? Preset { get; set; }
 
-    private PaginationUIOptions? EffectivePreset => Preset ?? UIOptions?.Value;
+    private PaginationUIOptions? EffectivePreset => Preset ?? ServiceProvider.GetService<IOptions<PaginationUIOptions>>()?.Value;
     private string EffectiveContainerClass  => !string.IsNullOrEmpty(ContainerClass)  ? ContainerClass  : EffectivePreset?.ContainerClass  ?? "";
     private string EffectivePaginationClass => !string.IsNullOrEmpty(PaginationClass) ? PaginationClass : EffectivePreset?.PaginationClass ?? "";
     private string EffectiveListClass       => !string.IsNullOrEmpty(ListClass)       ? ListClass       : EffectivePreset?.ListClass       ?? "";
@@ -112,6 +114,8 @@
     [Parameter]
     public RenderFragment<CursorPagedListPager>? HeadlessTemplate { get; set; }
 
+    private int _isNavigating;
+
     /// <summary>
     /// Gets a value indicating whether a pagination request is currently in progress.
     /// </summary>
@@ -123,17 +127,27 @@
     /// <returns>A task representing the asynchronous operation.</returns>
     public async Task GoPreviousAsync()
     {
-        if (IsLoading || PagedList == null || !PagedList.HasPreviousPage || string.IsNullOrEmpty(PagedList.StartCursor))
+        if (Interlocked.CompareExchange(ref _isNavigating, 1, 0) != 0)
             return;
 
-        IsLoading = true;
         try
         {
-            await OnPreviousPage.InvokeAsync(PagedList.StartCursor);
+            if (IsLoading || PagedList == null || !PagedList.HasPreviousPage || string.IsNullOrEmpty(PagedList.StartCursor))
+                return;
+
+            IsLoading = true;
+            try
+            {
+                await OnPreviousPage.InvokeAsync(PagedList.StartCursor);
+            }
+            finally
+            {
+                IsLoading = false;
+            }
         }
         finally
         {
-            IsLoading = false;
+            Interlocked.Exchange(ref _isNavigating, 0);
         }
     }
 
@@ -143,17 +157,27 @@
     /// <returns>A task representing the asynchronous operation.</returns>
     public async Task GoNextAsync()
     {
-        if (IsLoading || PagedList == null || !PagedList.HasNextPage || string.IsNullOrEmpty(PagedList.EndCursor))
+        if (Interlocked.CompareExchange(ref _isNavigating, 1, 0) != 0)
             return;
 
-        IsLoading = true;
         try
         {
-            await OnNextPage.InvokeAsync(PagedList.EndCursor);
+            if (IsLoading || PagedList == null || !PagedList.HasNextPage || string.IsNullOrEmpty(PagedList.EndCursor))
+                return;
+
+            IsLoading = true;
+            try
+            {
+                await OnNextPage.InvokeAsync(PagedList.EndCursor);
+            }
+            finally
+            {
+                IsLoading = false;
+            }
         }
         finally
         {
-            IsLoading = false;
+            Interlocked.Exchange(ref _isNavigating, 0);
         }
     }
 

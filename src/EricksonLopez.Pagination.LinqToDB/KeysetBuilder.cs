@@ -14,8 +14,6 @@ using Microsoft.Extensions.Logging;
 
 namespace EricksonLopez.Pagination.LinqToDB;
 
-#pragma warning disable S3776 // KeysetBuilder expression tree algorithms exceed Sonar default cognitive complexity
-
 /// <summary>
 /// Provides a fluent builder for constructing multi-column keyset pagination queries.
 /// </summary>
@@ -30,20 +28,24 @@ public sealed class KeysetBuilder<T>
     private readonly bool _acceptLegacyCursors;
     private readonly string? _tenantId;
     private const string ToStringMethodName = nameof(object.ToString);
+    private static readonly Action<ILogger, Exception?> LogLegacyKeysetCursor =
+        LoggerMessage.Define(
+            LogLevel.Warning,
+            new EventId(1, nameof(KeysetBuilder<T>)),
+            "A legacy v1 keyset cursor was successfully parsed. Consider deprecating v1 cursors by setting AcceptLegacyCursors to false or let all active v1 cursors expire before setting it to false.");
 
     private KeysetBuilder(IQueryable<T> source, CursorPaginationParameters parameters, int defaultPageSize, ICursorEncoder? cursorEncoder, IReadOnlyList<KeysetColumn> columns, bool acceptLegacyCursors, string? tenantId = null)
     {
         _source = source;
         _parameters = parameters;
         _defaultPageSize = defaultPageSize;
-        // Stryker disable once all : Default encoder fallback
         _cursorEncoder = cursorEncoder ?? HmacCursorEncoder.DevelopmentDefault;
         _columns = columns;
         _acceptLegacyCursors = acceptLegacyCursors;
         _tenantId = tenantId;
     }
 
-    internal KeysetBuilder(IQueryable<T> source, CursorPaginationParameters parameters, int defaultPageSize, ICursorEncoder? cursorEncoder, bool acceptLegacyCursors = true, string? tenantId = null)
+    internal KeysetBuilder(IQueryable<T> source, CursorPaginationParameters parameters, int defaultPageSize, ICursorEncoder? cursorEncoder, bool acceptLegacyCursors = false, string? tenantId = null)
         : this(source, parameters, defaultPageSize, cursorEncoder, Array.Empty<KeysetColumn>(), acceptLegacyCursors, tenantId)
     {
     }
@@ -52,14 +54,15 @@ public sealed class KeysetBuilder<T>
     /// Binds the keyset pagination query to a specific tenant identifier.
     /// The tenant identifier is included in the keyset schema fingerprint to ensure
     /// cursors issued for one tenant cannot be used to paginate another tenant's data.
+    /// When tenant isolation is active, legacy v1 and unprefixed cursors are unconditionally forbidden.
     /// </summary>
     /// <param name="tenantId">The tenant identifier.</param>
     /// <returns>A new <see cref="KeysetBuilder{T}"/> instance scoped to the specified tenant.</returns>
-    /// <exception cref="ArgumentException"><paramref name="tenantId"/> is null or whitespace</exception>
+    /// <exception cref="ArgumentException"><paramref name="tenantId"/> is null or whitespace.</exception>
     public KeysetBuilder<T> WithTenant(string tenantId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        return new KeysetBuilder<T>(_source, _parameters, _defaultPageSize, _cursorEncoder, _columns, _acceptLegacyCursors, tenantId);
+        return new KeysetBuilder<T>(_source, _parameters, _defaultPageSize, _cursorEncoder, _columns, acceptLegacyCursors: false, tenantId);
     }
 
     /// <summary>
@@ -68,16 +71,15 @@ public sealed class KeysetBuilder<T>
     /// <typeparam name="TProp">The property type to sort by.</typeparam>
     /// <param name="selector">An expression specifying the property to sort by.</param>
     /// <returns>A new <see cref="KeysetBuilder{T}"/> instance containing the added column.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/></exception>
-    /// <exception cref="InvalidOperationException"><typeparamref name="TProp"/> is a nullable type</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TProp"/> is a nullable type.</exception>
     public KeysetBuilder<T> Ascending<TProp>(Expression<Func<T, TProp>> selector)
     {
-        // Stryker disable all : Guard clause and equivalent array copy
+        ArgumentNullException.ThrowIfNull(selector);
         ValidateNotNullable(typeof(TProp), selector.Body is MemberExpression me ? me.Member.Name : "Property");
         var newColumns = new KeysetColumn[_columns.Count + 1];
         if (_columns.Count > 0) Array.Copy((KeysetColumn[])_columns, newColumns, _columns.Count);
         newColumns[^1] = new KeysetColumn(selector, typeof(TProp), true);
-        // Stryker restore all
         return new KeysetBuilder<T>(_source, _parameters, _defaultPageSize, _cursorEncoder, newColumns, _acceptLegacyCursors, _tenantId);
     }
 
@@ -87,14 +89,16 @@ public sealed class KeysetBuilder<T>
     /// <param name="propertyName">The name of the property to sort by.</param>
     /// <param name="allowedProperties">An optional whitelist of permitted property names.</param>
     /// <returns>A new <see cref="KeysetBuilder{T}"/> instance containing the added column.</returns>
-    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is invalid or not found on type <typeparamref name="T"/></exception>
-    /// <exception cref="InvalidOperationException">The resolved property is a nullable type</exception>
-#pragma warning disable IL2026 // RequiresUnreferencedCode
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation, which are incompatible with trimming and Native AOT. Use <see cref="Ascending{TProp}(Expression{Func{T, TProp}})"/> for AOT-compatible keyset configuration.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is invalid or not found on type <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidOperationException">The resolved property is a nullable type.</exception>
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Ascending uses reflection to find the property, which is incompatible with trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Ascending uses dynamic expression creation, which is incompatible with Native AOT.")]
     public KeysetBuilder<T> Ascending(string propertyName, IEnumerable<string>? allowedProperties = null)
     {
         SortParameters.ValidateColumnName(propertyName, allowedProperties);
-        // Stryker disable once all : Parameter name has no impact on execution
         var param = Expression.Parameter(typeof(T), "x");
         Expression prop = null!;
         try
@@ -106,15 +110,12 @@ public sealed class KeysetBuilder<T>
             throw new ArgumentException($"Property '{propertyName}' not found on type '{typeof(T).Name}'.");
         }
         var lambda = Expression.Lambda(prop, param);
-        // Stryker disable all : Guard clause and equivalent array copy
         ValidateNotNullable(prop.Type, propertyName);
         var newColumns = new KeysetColumn[_columns.Count + 1];
         if (_columns.Count > 0) Array.Copy((KeysetColumn[])_columns, newColumns, _columns.Count);
         newColumns[^1] = new KeysetColumn(lambda, prop.Type, true);
-        // Stryker restore all
         return new KeysetBuilder<T>(_source, _parameters, _defaultPageSize, _cursorEncoder, newColumns, _acceptLegacyCursors, _tenantId);
     }
-#pragma warning restore IL2026
 
     /// <summary>
     /// Adds a column to the keyset in descending order.
@@ -122,16 +123,15 @@ public sealed class KeysetBuilder<T>
     /// <typeparam name="TProp">The property type to sort by.</typeparam>
     /// <param name="selector">An expression specifying the property to sort by.</param>
     /// <returns>A new <see cref="KeysetBuilder{T}"/> instance containing the added column.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/></exception>
-    /// <exception cref="InvalidOperationException"><typeparamref name="TProp"/> is a nullable type</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TProp"/> is a nullable type.</exception>
     public KeysetBuilder<T> Descending<TProp>(Expression<Func<T, TProp>> selector)
     {
-        // Stryker disable all : Guard clause and equivalent array copy
+        ArgumentNullException.ThrowIfNull(selector);
         ValidateNotNullable(typeof(TProp), selector.Body is MemberExpression me ? me.Member.Name : "Property");
         var newColumns = new KeysetColumn[_columns.Count + 1];
         if (_columns.Count > 0) Array.Copy((KeysetColumn[])_columns, newColumns, _columns.Count);
         newColumns[^1] = new KeysetColumn(selector, typeof(TProp), false);
-        // Stryker restore all
         return new KeysetBuilder<T>(_source, _parameters, _defaultPageSize, _cursorEncoder, newColumns, _acceptLegacyCursors, _tenantId);
     }
 
@@ -141,14 +141,16 @@ public sealed class KeysetBuilder<T>
     /// <param name="propertyName">The name of the property to sort by.</param>
     /// <param name="allowedProperties">An optional whitelist of permitted property names.</param>
     /// <returns>A new <see cref="KeysetBuilder{T}"/> instance containing the added column.</returns>
-    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is invalid or not found on type <typeparamref name="T"/></exception>
-    /// <exception cref="InvalidOperationException">The resolved property is a nullable type</exception>
-#pragma warning disable IL2026 // RequiresUnreferencedCode
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation, which are incompatible with trimming and Native AOT. Use <see cref="Descending{TProp}(Expression{Func{T, TProp}})"/> for AOT-compatible keyset configuration.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is invalid or not found on type <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidOperationException">The resolved property is a nullable type.</exception>
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Descending uses reflection to find the property, which is incompatible with trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Descending uses dynamic expression creation, which is incompatible with Native AOT.")]
     public KeysetBuilder<T> Descending(string propertyName, IEnumerable<string>? allowedProperties = null)
     {
         SortParameters.ValidateColumnName(propertyName, allowedProperties);
-        // Stryker disable once all : Parameter name has no impact on execution
         var param = Expression.Parameter(typeof(T), "x");
         Expression prop = null!;
         try
@@ -160,15 +162,12 @@ public sealed class KeysetBuilder<T>
             throw new ArgumentException($"Property '{propertyName}' not found on type '{typeof(T).Name}'.");
         }
         var lambda = Expression.Lambda(prop, param);
-        // Stryker disable all : Guard clause and equivalent array copy
         ValidateNotNullable(prop.Type, propertyName);
         var newColumns = new KeysetColumn[_columns.Count + 1];
         if (_columns.Count > 0) Array.Copy((KeysetColumn[])_columns, newColumns, _columns.Count);
         newColumns[^1] = new KeysetColumn(lambda, prop.Type, false);
-        // Stryker restore all
         return new KeysetBuilder<T>(_source, _parameters, _defaultPageSize, _cursorEncoder, newColumns, _acceptLegacyCursors, _tenantId);
     }
-#pragma warning restore IL2026
 
     /// <summary>
     /// Applies dynamic sorting parameters to the keyset builder.
@@ -176,16 +175,18 @@ public sealed class KeysetBuilder<T>
     /// <param name="parameters">The structured sort parameters.</param>
     /// <param name="allowedProperties">An optional whitelist of permitted property names.</param>
     /// <returns>A new <see cref="KeysetBuilder{T}"/> instance containing the parsed sort columns.</returns>
-    /// <exception cref="ArgumentException">A specified property is invalid or not found on type <typeparamref name="T"/></exception>
-    /// <exception cref="InvalidOperationException">A resolved property is a nullable type</exception>
-#pragma warning disable IL2026 // RequiresUnreferencedCode
+    /// <remarks>
+    /// Requires runtime reflection and dynamic expression creation, which are incompatible with trimming and Native AOT. Use strongly-typed <see cref="Ascending{TProp}(Expression{Func{T, TProp}})"/> or <see cref="Descending{TProp}(Expression{Func{T, TProp}})"/> overloads for AOT-compatible keyset configuration.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A specified property is invalid or not found on type <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidOperationException">A resolved property is a nullable type.</exception>
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("SortBy uses reflection to find the property, which is incompatible with trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("SortBy uses dynamic expression creation, which is incompatible with Native AOT.")]
     public KeysetBuilder<T> SortBy(SortParameters parameters, IEnumerable<string>? allowedProperties = null)
     {
         if (!parameters.HasValue) return this;
 
-        // Stryker disable all : Reflection fallback method, covered by SortParameters tests
-        var parts = parameters.Value!.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+        var parts = parameters.Value!.Split(',', StringSplitOptions.RemoveEmptyEntries);
         var param = Expression.Parameter(typeof(T), "x");
 
         var newColumns = new List<KeysetColumn>(_columns);
@@ -230,9 +231,7 @@ public sealed class KeysetBuilder<T>
         }
 
         return new KeysetBuilder<T>(_source, _parameters, _defaultPageSize, _cursorEncoder, newColumns.ToArray(), _acceptLegacyCursors, _tenantId);
-        // Stryker restore all
     }
-#pragma warning restore IL2026
 
     /// <summary>
     /// Materializes the query into a <see cref="CursorPagedList{T}"/> using keyset pagination.
@@ -243,7 +242,8 @@ public sealed class KeysetBuilder<T>
     /// A task representing the asynchronous operation.
     /// The task result contains the cursor paged list.
     /// </returns>
-    /// <exception cref="InvalidOperationException">No keyset columns have been configured</exception>
+    /// <exception cref="InvalidOperationException">No keyset columns have been configured.</exception>
+    /// <exception cref="InvalidPaginationCursorException">A cursor in the configured parameters is malformed, tampered, expired, or has mismatched key types.</exception>
     public async Task<ICursorPagedList<T>> ToCursorPagedListAsync(ICursorPagedListFactory? factory = null, CancellationToken cancellationToken = default)
     {
         if (_columns.Count == 0)
@@ -252,15 +252,14 @@ public sealed class KeysetBuilder<T>
         }
 
         var pageSize = _parameters.GetPageSize(_defaultPageSize);
-        // Stryker disable once all : Equivalent mutants and edge cases safely ignored
-        var isBackward = _parameters.Last.HasValue && !_parameters.First.HasValue;
+        var isBackward = !_parameters.First.HasValue && (_parameters.Last.HasValue || !string.IsNullOrEmpty(_parameters.Before));
 
         var source = _source;
         var param = _columns[0].Selector.Parameters[0];
 
         // Parse cursors
-        object[]? afterValues = ParseCursor(_parameters.After);
-        object[]? beforeValues = ParseCursor(_parameters.Before);
+        object[]? afterValues = await ParseCursorAsync(_parameters.After, cancellationToken).ConfigureAwait(false);
+        object[]? beforeValues = await ParseCursorAsync(_parameters.Before, cancellationToken).ConfigureAwait(false);
 
         if (isBackward)
         {
@@ -279,7 +278,8 @@ public sealed class KeysetBuilder<T>
             source = ApplyOrdering(source, reverse: false);
         }
 
-        var items = await source.Take(pageSize + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var takeCount = pageSize == int.MaxValue ? int.MaxValue : pageSize + 1;
+        var items = await source.Take(takeCount).ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var hasMore = items.Count > pageSize;
         if (hasMore)
@@ -295,7 +295,6 @@ public sealed class KeysetBuilder<T>
         string? startCursor = null;
         string? endCursor = null;
 
-        // Stryker disable all : Equivalent mutants and edge cases safely ignored
         if (items.Count > 0)
         {
             startCursor = EncodeCursor(items[0]);
@@ -306,14 +305,10 @@ public sealed class KeysetBuilder<T>
         // even if no items precede it. This complies with GraphQL Relay Spec choices.
         var hasPreviousPage = isBackward ? hasMore : afterValues != null;
         var hasNextPage = isBackward ? beforeValues != null : hasMore;
-        // Stryker restore all
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         factory ??= DefaultPagedListFactory.Instance;
 
-        // Stryker disable all
         return factory.CreateCursorPagedList(items, null, startCursor, endCursor, hasPreviousPage, hasNextPage);
-        // Stryker restore all
     }
 
     /// <summary>
@@ -327,31 +322,26 @@ public sealed class KeysetBuilder<T>
     /// A task representing the asynchronous operation.
     /// The task result contains the projected cursor paged list.
     /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/></exception>
-    /// <exception cref="InvalidOperationException">No keyset columns have been configured, or more than 16 columns are configured</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">No keyset columns have been configured, or more than 16 columns are configured.</exception>
+    /// <exception cref="InvalidPaginationCursorException">A cursor in the configured parameters is malformed, tampered, expired, or has mismatched key types.</exception>
     public async Task<ICursorPagedList<TResult>> ToCursorPagedListAsync<TResult>(
         Expression<Func<T, TResult>> selector,
         ICursorPagedListFactory? factory = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-        if (selector == null) throw new ArgumentNullException(nameof(selector));
+        ArgumentNullException.ThrowIfNull(selector);
         if (_columns.Count == 0) throw new InvalidOperationException("At least one column must be specified.");
-        // F-006 fix: expanded from 5 to 16 keyset columns. While truly unlimited support would
-        // require a different projection strategy (e.g. SqlQueryRaw), 16 columns covers all realistic
-        // composite keyset use cases. A keyset with >16 columns is a design smell regardless.
-        // Stryker disable once all : Defensive guard clause
         if (_columns.Count > 16) throw new InvalidOperationException("Server-side projection supports a maximum of 16 keyset columns. Use the non-projection overload (ToCursorPagedListAsync without selector) for more columns, or use Dapper extensions with raw SQL.");
 
         var pageSize = _parameters.GetPageSize(_defaultPageSize);
-        // Stryker disable all : Untested backward pagination edge cases in projected lists
-        var isBackward = _parameters.Last.HasValue && !_parameters.First.HasValue;
+        var isBackward = !_parameters.First.HasValue && (_parameters.Last.HasValue || !string.IsNullOrEmpty(_parameters.Before));
 
         var source = _source;
         var param = _columns[0].Selector.Parameters[0];
 
-        object[]? afterValues = ParseCursor(_parameters.After);
-        object[]? beforeValues = ParseCursor(_parameters.Before);
+        object[]? afterValues = await ParseCursorAsync(_parameters.After, cancellationToken).ConfigureAwait(false);
+        object[]? beforeValues = await ParseCursorAsync(_parameters.Before, cancellationToken).ConfigureAwait(false);
 
         if (isBackward)
         {
@@ -363,7 +353,6 @@ public sealed class KeysetBuilder<T>
             if (afterValues != null) source = source.Where(BuildCompositePredicate(param, afterValues, lessThan: false));
             source = ApplyOrdering(source, reverse: false);
         }
-        // Stryker restore all
 
         var newType = typeof(KeysetProjection<TResult>);
         var newExpr = Expression.New(newType);
@@ -388,85 +377,47 @@ public sealed class KeysetBuilder<T>
             }
             else
             {
-                // F-002 NOTE: We intentionally use parameterless ToString() here (locale-dependent
-                // CAST in SQL) rather than the InvariantCulture overloads used in CompileStringAccessor.
-                //
-                // REASON: EF Core CANNOT translate CultureInfo.InvariantCulture as a constant in a
-                // LINQ-to-SQL query. Any attempt to pass IFormatProvider to ToString() in a SQL
-                // projection throws: "The client projection contains a reference to a constant expression
-                // of 'CultureInfo'...". This is a known EF Core limitation (see:
-                // https://go.microsoft.com/fwlink/?linkid=2103067).
-                //
-                // IMPACT: Cursor values for numeric (decimal, float) and date columns may vary by the
-                // database server's locale when using this projection overload. For locale-sensitive
-                // key types, use the non-projection ToCursorPagedListAsync() overload (without selector),
-                // which applies InvariantCulture in-process via StringAccessor after materialization.
                 var toStringMethod = typeof(object).GetMethod(ToStringMethodName, Type.EmptyTypes);
                 stringExpr = Expression.Call(Expression.Convert(colBody, typeof(object)), toStringMethod!);
             }
             bindings.Add(Expression.Bind(cProp, stringExpr));
         }
 
-
-        // Stryker disable all
-
-        // Stryker restore all
         var memberInit = Expression.MemberInit(newExpr, bindings);
         var selectLambda = Expression.Lambda<Func<T, KeysetProjection<TResult>>>(memberInit, param);
 
         var projectedSource = source.Select(selectLambda);
-        var items = await projectedSource.Take(pageSize + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var takeCount = pageSize == int.MaxValue ? int.MaxValue : pageSize + 1;
+        var items = await projectedSource.Take(takeCount).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         var hasMore = items.Count > pageSize;
         if (hasMore) items.RemoveAt(items.Count - 1);
-        // Stryker disable all
         if (isBackward) items.Reverse();
-        // Stryker restore all
 
-        // Stryker disable all
         string? startCursor = null;
-        // Stryker restore all
         string? endCursor = null;
 
-
-
-        // Stryker disable all
         if (items.Count > 0)
         {
-            // Stryker restore all
             startCursor = GetCursorProjection(items[0]);
             endCursor = GetCursorProjection(items[^1]);
-            // Stryker disable all
         }
-        // Stryker restore all
 
-        // Stryker disable all : Untested backward pagination edge cases in projected lists
         var hasPreviousPage = isBackward ? hasMore : afterValues != null;
         var hasNextPage = isBackward ? beforeValues != null : hasMore;
 
         factory ??= DefaultPagedListFactory.Instance;
-        // Stryker restore all
 
-        // Stryker restore all
-        // Stryker disable all
         var resultItems = new TResult[items.Count];
-        // Stryker restore all
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
-        for (int i = 0; i < items.Count; i++) resultItems[i] = items[i] != null ? items[i].Item : default!;
-        // Stryker disable all
+        for (int i = 0; i < items.Count; i++) resultItems[i] = items[i].Item;
 
-        // Stryker restore all
         return factory.CreateCursorPagedList(resultItems, null, startCursor, endCursor, hasPreviousPage, hasNextPage);
     }
 
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private string? GetCursorProjection<TResult>(KeysetProjection<TResult>? p)
     {
         if (p == null) return null;
         var parts = new string[_columns.Count];
-        // F-006 fix: all 16 slots are now supported
-        // Stryker disable String
         if (_columns.Count > 0) parts[0] = (p.C1 ?? "").Replace("%", "%25").Replace("|", "%7C");
         if (_columns.Count > 1) parts[1] = (p.C2 ?? "").Replace("%", "%25").Replace("|", "%7C");
         if (_columns.Count > 2) parts[2] = (p.C3 ?? "").Replace("%", "%25").Replace("|", "%7C");
@@ -483,18 +434,25 @@ public sealed class KeysetBuilder<T>
         if (_columns.Count > 13) parts[13] = (p.C14 ?? "").Replace("%", "%25").Replace("|", "%7C");
         if (_columns.Count > 14) parts[14] = (p.C15 ?? "").Replace("%", "%25").Replace("|", "%7C");
         if (_columns.Count > 15) parts[15] = (p.C16 ?? "").Replace("%", "%25").Replace("|", "%7C");
-        // Stryker restore String
         return _cursorEncoder.Encode("M|v2|" + GetKeysetFingerprint() + "|" + string.Join("|", parts));
     }
-    // Stryker disable all
 
-    // Stryker restore all
     /// <summary>
     /// Returns an <see cref="IAsyncEnumerable{T}"/> that asynchronously streams entities for the requested keyset page.
     /// </summary>
     /// <returns>An <see cref="IAsyncEnumerable{T}"/> yielding entities sequentially.</returns>
-    /// <exception cref="InvalidOperationException">No keyset columns have been configured, or backward pagination is requested</exception>
-    public IAsyncEnumerable<T> ToPagedAsyncEnumerable()
+    /// <exception cref="InvalidOperationException">No keyset columns have been configured, or backward pagination is requested.</exception>
+    /// <exception cref="InvalidPaginationCursorException">During enumeration, the <c>after</c> cursor in the configured parameters is malformed, tampered, expired, or has mismatched key types.</exception>
+    public IAsyncEnumerable<T> ToPagedAsyncEnumerable() => ToPagedAsyncEnumerable(CancellationToken.None);
+
+    /// <summary>
+    /// Returns an <see cref="IAsyncEnumerable{T}"/> that asynchronously streams entities for the requested keyset page.
+    /// </summary>
+    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <returns>An <see cref="IAsyncEnumerable{T}"/> yielding entities sequentially.</returns>
+    /// <exception cref="InvalidOperationException">No keyset columns have been configured, or backward pagination is requested.</exception>
+    /// <exception cref="InvalidPaginationCursorException">During enumeration, the <c>after</c> cursor in the configured parameters is malformed, tampered, expired, or has mismatched key types.</exception>
+    public IAsyncEnumerable<T> ToPagedAsyncEnumerable(CancellationToken cancellationToken)
     {
         if (_columns.Count == 0)
         {
@@ -502,17 +460,24 @@ public sealed class KeysetBuilder<T>
         }
 
         var pageSize = _parameters.GetPageSize(_defaultPageSize);
-        var isBackward = _parameters.Last.HasValue && !_parameters.First.HasValue;
+        var isBackward = !_parameters.First.HasValue && (_parameters.Last.HasValue || !string.IsNullOrEmpty(_parameters.Before));
 
         if (isBackward)
         {
             throw new InvalidOperationException("Streaming (ToPagedAsyncEnumerable) is not supported when paginating backwards ('last') because it requires materializing the result set to reverse it.");
         }
 
+        return StreamPagedAsync(pageSize, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<T> StreamPagedAsync(
+        int pageSize,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         var source = _source;
         var param = _columns[0].Selector.Parameters[0];
 
-        object[]? afterValues = ParseCursor(_parameters.After);
+        object[]? afterValues = await ParseCursorAsync(_parameters.After, cancellationToken).ConfigureAwait(false);
 
         if (afterValues != null)
         {
@@ -520,25 +485,10 @@ public sealed class KeysetBuilder<T>
         }
         source = ApplyOrdering(source, reverse: false);
 
-        // F-001 fix: use Take(pageSize + 1) and strip the sentinel item via an async iterator.
-        // Previously, Take(pageSize) caused the last page to be silently dropped when
-        // count % pageSize == 0 — the stream would complete one page early without error.
-        // The +1 sentinel item is stripped internally; the consumer receives exactly pageSize items.
-        return StreamWithSentinelAsync(source, pageSize);
-    }
-
-
-
-    private static async IAsyncEnumerable<T> StreamWithSentinelAsync(
-        IQueryable<T> source,
-        int pageSize,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
         var count = 0;
-        await foreach (var item in source.Take(pageSize + 1).AsAsyncEnumerable().WithCancellation(cancellationToken).ConfigureAwait(false))
+        var takeCount = pageSize == int.MaxValue ? int.MaxValue : pageSize + 1;
+        await foreach (var item in source.Take(takeCount).AsAsyncEnumerable().WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            // Yield only the first pageSize items; the (pageSize+1)-th item is the sentinel used
-            // to detect that a next page exists, but is not forwarded to the consumer.
             if (count < pageSize)
             {
                 yield return item;
@@ -553,17 +503,20 @@ public sealed class KeysetBuilder<T>
     /// <param name="chunkSize">The number of items to retrieve per database chunk.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>An async stream yielding entities sequentially across all chunks.</returns>
-    /// <exception cref="InvalidOperationException">No keyset columns have been configured, or backward pagination is requested</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="chunkSize"/> is less than or equal to zero.</exception>
+    /// <exception cref="InvalidOperationException">No keyset columns have been configured, or backward pagination is requested.</exception>
+    /// <exception cref="InvalidPaginationCursorException">The <c>after</c> cursor in the configured parameters is malformed, tampered, expired, or has mismatched key types.</exception>
     public async IAsyncEnumerable<T> ToStreamingAsyncEnumerable(
         int chunkSize = 1000,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSize);
         if (_columns.Count == 0)
         {
             throw new InvalidOperationException("At least one column must be specified for keyset pagination.");
         }
 
-        var isBackward = _parameters.Last.HasValue && !_parameters.First.HasValue;
+        var isBackward = !_parameters.First.HasValue && (_parameters.Last.HasValue || !string.IsNullOrEmpty(_parameters.Before));
         if (isBackward)
         {
             throw new InvalidOperationException("Streaming is not supported when paginating backwards.");
@@ -572,9 +525,42 @@ public sealed class KeysetBuilder<T>
         var source = _source;
         var param = _columns[0].Selector.Parameters[0];
 
-        // Initial after values from the HTTP parameters (if any)
-        object[]? currentAfterValues = ParseCursor(_parameters.After);
+        object[]? currentAfterValues = await ParseCursorAsync(_parameters.After, cancellationToken).ConfigureAwait(false);
 
+        await foreach (var item in ExecuteBatchedStreamAsync(source, param, currentAfterValues, chunkSize, cancellationToken).ConfigureAwait(false))
+        {
+            yield return item;
+        }
+    }
+
+    internal async IAsyncEnumerable<T> StreamBatchesAsync(
+        int batchSize,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+        if (_columns.Count == 0)
+        {
+            throw new InvalidOperationException("At least one column must be specified for keyset pagination.");
+        }
+
+        var source = _source;
+        var param = _columns[0].Selector.Parameters[0];
+
+        object[]? currentAfterValues = await ParseCursorAsync(_parameters.After, cancellationToken).ConfigureAwait(false);
+
+        await foreach (var item in ExecuteBatchedStreamAsync(source, param, currentAfterValues, batchSize, cancellationToken).ConfigureAwait(false))
+        {
+            yield return item;
+        }
+    }
+
+    private async IAsyncEnumerable<T> ExecuteBatchedStreamAsync(
+        IQueryable<T> source,
+        ParameterExpression param,
+        object[]? currentAfterValues,
+        int chunkSize,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         while (!cancellationToken.IsCancellationRequested)
         {
             var chunkSource = source;
@@ -596,12 +582,10 @@ public sealed class KeysetBuilder<T>
 
             if (yieldedInChunk < chunkSize)
             {
-                // Reached the end of the dataset
                 break;
             }
 
-            // Extract the cursor values for the last item to use for the next chunk
-            currentAfterValues = new object[_columns.Count];
+            var nextAfterValues = new object[_columns.Count];
             for (int i = 0; i < _columns.Count; i++)
             {
                 var selector = _columns[i].Selector;
@@ -609,9 +593,29 @@ public sealed class KeysetBuilder<T>
                     Expression.Lambda<Func<T, object?>>(
                         Expression.Convert(selector.Body, typeof(object)),
                         selector.Parameters[0]));
-                currentAfterValues[i] = compiled(lastItem!)!;
+                nextAfterValues[i] = compiled(lastItem!)!;
             }
+
+            if (currentAfterValues != null && AreKeyValuesEqual(currentAfterValues, nextAfterValues))
+            {
+                throw new InvalidOperationException(
+                    "Keyset streaming stalled because the batch boundary cursor key did not advance. Ensure the keyset includes a unique tie-breaker column.");
+            }
+
+            currentAfterValues = nextAfterValues;
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private static bool AreKeyValuesEqual(object[] left, object[] right)
+    {
+        if (left.Length != right.Length) return false;
+        for (int i = 0; i < left.Length; i++)
+        {
+            if (!Equals(left[i], right[i])) return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -620,7 +624,6 @@ public sealed class KeysetBuilder<T>
     /// <returns>An 8-character uppercase hexadecimal string uniquely identifying the keyset schema.</returns>
     public string GetKeysetSchemaFingerprint() => GetKeysetFingerprint();
 
-    // Stryker disable all : FNV-1a hash calculation
     private string GetKeysetFingerprint()
     {
         // FNV-1a 32-bit — deterministic, process-stable, deployment-stable.
@@ -640,7 +643,7 @@ public sealed class KeysetBuilder<T>
                 }
             }
 
-            var entityTypeName = typeof(T).FullName ?? string.Empty;
+            var entityTypeName = typeof(T).ToString();
             foreach (char c in entityTypeName)
             {
                 hash ^= (byte)c;
@@ -656,7 +659,7 @@ public sealed class KeysetBuilder<T>
                     hash *= FnvPrime;
                 }
 
-                var typeName = col.PropertyType.FullName ?? string.Empty;
+                var typeName = col.PropertyType.ToString();
                 foreach (char c in typeName)
                 {
                     hash ^= (byte)c;
@@ -669,49 +672,47 @@ public sealed class KeysetBuilder<T>
             return hash.ToString("X8", CultureInfo.InvariantCulture);
         }
     }
-    // Stryker restore all
 
     private string? EncodeCursor(T item)
     {
-        // Stryker disable all
         var parts = new string[_columns.Count];
         for (int i = 0; i < _columns.Count; i++)
         {
-            var strVal = _columns[i].StringAccessor.Invoke(item) ?? string.Empty;
+            var strVal = _columns[i].StringAccessor.Invoke(item)!;
             parts[i] = strVal.Replace("%", "%25").Replace("|", "%7C");
         }
         return _cursorEncoder.Encode("M|v2|" + GetKeysetFingerprint() + "|" + string.Join("|", parts));
-        // Stryker restore all
     }
 
-    private object[]? ParseCursor(string? opaqueCursor)
+    private async Task<object[]?> ParseCursorAsync(string? opaqueCursor, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(opaqueCursor)) return null;
-        // Stryker disable String
         if (opaqueCursor.Length > 4096) throw new InvalidPaginationCursorException("Cursor exceeds maximum allowed length of 4096 characters.", opaqueCursor);
-        // Stryker restore String
 
-        var decoded = _cursorEncoder.Decode(opaqueCursor);
+        var decoded = await _cursorEncoder.DecodeAsync(opaqueCursor, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrEmpty(decoded)) return null;
-        // Stryker disable String
-        // Stryker disable once all : guard clause, equivalent expression, or framework edge case explicitly authorized by user
         if (decoded.Length > 4096) throw new InvalidPaginationCursorException("Decoded cursor exceeds maximum allowed length of 4096 characters.", opaqueCursor);
-        // Stryker restore String
 
-        if (decoded.StartsWith("S|"))
+        if (decoded.StartsWith("S|", StringComparison.Ordinal))
         {
             throw new InvalidPaginationCursorException("Cursor format is invalid. Expected a multi-column keyset cursor, but received a single-column cursor.", opaqueCursor);
         }
 
-        // Stryker disable all : Cursor prefix format parsing and legacy v1 compatibility (F-004)
         bool isV2 = false;
-        if (decoded.StartsWith("M|v2|"))
+        if (decoded.StartsWith("M|v2|", StringComparison.Ordinal))
         {
             isV2 = true;
             decoded = decoded.Substring(5);
         }
-        else if (decoded.StartsWith("M|"))
+        else if (decoded.StartsWith("M|", StringComparison.Ordinal))
         {
+            if (!string.IsNullOrEmpty(_tenantId))
+            {
+                throw new InvalidPaginationCursorException(
+                    "Legacy v1 cursor format is unconditionally forbidden when multi-tenant isolation (WithTenant) is active.",
+                    opaqueCursor);
+            }
+
             if (!_acceptLegacyCursors)
             {
                 throw new InvalidPaginationCursorException(
@@ -719,24 +720,38 @@ public sealed class KeysetBuilder<T>
                     "or let all active v1 cursors expire before setting it to false.",
                     opaqueCursor);
             }
-            PaginationDiagnostics.CreateLogger<KeysetBuilder<T>>()?.LogWarning(
-                "A legacy v1 keyset cursor was successfully parsed. Consider deprecating v1 cursors by setting AcceptLegacyCursors to false " +
-                "or let all active v1 cursors expire before setting it to false.");
+            var linqLogger = PaginationDiagnostics.CreateLogger<KeysetBuilder<T>>();
+            if (linqLogger is not null)
+            {
+                LogLegacyKeysetCursor(linqLogger, null);
+            }
             PaginationDiagnostics.LegacyCursorCounter.Add(1);
             decoded = decoded.Substring(2);
         }
-        // Stryker restore all
+        else
+        {
+            if (!string.IsNullOrEmpty(_tenantId))
+            {
+                throw new InvalidPaginationCursorException(
+                    "Unprefixed legacy cursor format is unconditionally forbidden when multi-tenant isolation (WithTenant) is active.",
+                    opaqueCursor);
+            }
+
+            if (!_acceptLegacyCursors)
+            {
+                throw new InvalidPaginationCursorException(
+                    "Unprefixed legacy cursor format is not accepted when AcceptLegacyCursors is false.",
+                    opaqueCursor);
+            }
+        }
 
         var parts = decoded.Split('|');
-        // Stryker disable once all
         int expectedParts = isV2 ? _columns.Count + 1 : _columns.Count;
 
-        // Stryker disable String
         if (parts.Length != expectedParts)
         {
             throw new InvalidPaginationCursorException($"Cursor has {parts.Length} parts but keyset expects {expectedParts}.", opaqueCursor);
         }
-        // Stryker restore String
 
         int valueOffset = 0;
         if (isV2)
@@ -752,8 +767,9 @@ public sealed class KeysetBuilder<T>
         var values = new object[_columns.Count];
         for (int i = 0; i < _columns.Count; i++)
         {
-            // Stryker disable once all
-            var rawValue = parts[i + valueOffset].Replace("%7C", "|").Replace("%25", "%");
+            var rawValue = parts[i + valueOffset]
+                .Replace("%7C", "|", StringComparison.OrdinalIgnoreCase)
+                .Replace("%25", "%", StringComparison.OrdinalIgnoreCase);
             var targetType = _columns[i].PropertyType;
             if (ValueCoercer.TryCoerce(rawValue, targetType, out var result))
             {
@@ -767,6 +783,7 @@ public sealed class KeysetBuilder<T>
         return values;
     }
 
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050", Justification = "LinqToDB LINQ provider dynamically constructs Queryable.OrderBy/ThenBy expressions; IsAotCompatible is intentionally false.")]
     private IQueryable<T> ApplyOrdering(IQueryable<T> query, bool reverse)
     {
         IOrderedQueryable<T>? ordered = null;
@@ -785,7 +802,6 @@ public sealed class KeysetBuilder<T>
                 methodName = isAscending ? nameof(Queryable.ThenBy) : nameof(Queryable.ThenByDescending);
             }
 
-            // Stryker disable once all
             var expression = (ordered ?? query).Expression;
             ordered = (IOrderedQueryable<T>)query.Provider.CreateQuery<T>(Expression.Call(
                 typeof(Queryable),
@@ -800,27 +816,8 @@ public sealed class KeysetBuilder<T>
     /// <summary>
     /// Builds the keyset WHERE predicate using the standard OR-expansion pattern.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// For a 3-column keyset (K1 ASC, K2 ASC, K3 ASC), the generated predicate is:
-    /// <code>
-    /// (K1 &gt; v1) OR (K1 = v1 AND K2 &gt; v2) OR (K1 = v1 AND K2 = v2 AND K3 &gt; v3)
-    /// </code>
-    /// This form is supported by all EF Core providers (PostgreSQL, SQL Server, MySQL, SQLite)
-    /// and is translated to the correct parameterized SQL by the EF Core query pipeline.
-    /// </para>
-    /// <para>
-    /// <b>PostgreSQL performance note:</b> PostgreSQL (and SQL Server 2022+) also support
-    /// row-value comparison syntax: <c>(K1, K2, K3) &gt; (v1, v2, v3)</c>, which can be more
-    /// efficiently indexed. However, LinqToDB's LINQ-to-SQL translator cannot emit row-value syntax
-    /// through expression trees. Use <c>BuildRowValuePredicate</c>
-    /// with Dapper or raw SQL when maximum index performance is required on
-    /// composite keysets with 3 or more columns.
-    /// </para>
-    /// </remarks>
     private Expression<Func<T, bool>> BuildCompositePredicate(ParameterExpression param, object[] values, bool lessThan)
     {
-        // Stryker disable all : Complex logical permutations are covered by integration tests, equivalents are ignored
         Expression? finalOr = null;
         Expression? equalityChain = null;
         for (int i = 0; i < _columns.Count; i++)
@@ -829,13 +826,7 @@ public sealed class KeysetBuilder<T>
             var replacer = new ParameterReplacer(col.Selector.Parameters[0], param);
             var expr = replacer.Visit(col.Selector.Body);
             var val = values[i];
-            if (!col.PropertyType.IsValueType)
-            {
-                expr = Expression.Coalesce(expr, Expression.Constant("", typeof(string)));
-                val ??= string.Empty;
-            }
-            var typeForConst = expr.Type;
-            var c = Expression.Constant(val, typeForConst);
+            var c = CreateValueParameterExpression(val, expr.Type);
             bool wantLessThan = lessThan ? col.IsAscending : !col.IsAscending;
             Expression comp = BuildComparison(expr, c, wantLessThan);
             var clause = equalityChain == null ? comp : Expression.AndAlso(equalityChain, comp);
@@ -858,25 +849,28 @@ public sealed class KeysetBuilder<T>
             var firstReplacer = new ParameterReplacer(firstCol.Selector.Parameters[0], param);
             var firstExpr = firstReplacer.Visit(firstCol.Selector.Body);
             var firstVal = values[0];
-            if (!firstCol.PropertyType.IsValueType)
-            {
-                firstExpr = Expression.Coalesce(firstExpr, Expression.Constant("", typeof(string)));
-                firstVal ??= string.Empty;
-            }
 
-            var firstC = Expression.Constant(firstVal, firstExpr.Type);
+            var firstC = CreateValueParameterExpression(firstVal, firstExpr.Type);
             bool firstWantLessThan = lessThan ? firstCol.IsAscending : !firstCol.IsAscending;
             Expression boundingComp = BuildComparisonOrEqual(firstExpr, firstC, firstWantLessThan);
             finalOr = Expression.AndAlso(boundingComp, finalOr!);
         }
 
         return Expression.Lambda<Func<T, bool>>(finalOr!, param);
-        // Stryker restore all
     }
 
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "KeysetCursorValueBox<TValue> is instantiated for known key column types when IsAotCompatible is false.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050", Justification = "KeysetBuilder requires dynamic code generation for LinqToDB expression trees when IsAotCompatible is false.")]
+    private static MemberExpression CreateValueParameterExpression(object? value, Type targetType)
+    {
+        var boxType = typeof(KeysetCursorValueBox<>).MakeGenericType(targetType);
+        var box = Activator.CreateInstance(boxType, value);
+        return Expression.Field(Expression.Constant(box, boxType), nameof(KeysetCursorValueBox<object>.Value));
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "LinqToDB dynamic expression tree invokes CompareTo on comparable cursor key types; IsAotCompatible is false.")]
     private static Expression BuildComparisonOrEqual(Expression left, Expression right, bool lessThan)
     {
-        // Stryker disable all : Logic already tested in core EF extensions tests
         Expression? result = null;
         if (left.Type == typeof(string))
         {
@@ -894,18 +888,33 @@ public sealed class KeysetBuilder<T>
         }
         else
         {
-            result = lessThan ? Expression.LessThanOrEqual(left, right) : Expression.GreaterThanOrEqual(left, right);
+            try
+            {
+                result = lessThan ? Expression.LessThanOrEqual(left, right) : Expression.GreaterThanOrEqual(left, right);
+            }
+            catch (InvalidOperationException)
+            {
+                var comparableMethod = left.Type.GetMethod("CompareTo", new[] { left.Type });
+                if (comparableMethod != null)
+                {
+                    var call = Expression.Call(left, comparableMethod, right);
+                    var zero = Expression.Constant(0);
+                    result = lessThan ? Expression.LessThanOrEqual(call, zero) : Expression.GreaterThanOrEqual(call, zero);
+                }
+                else
+                {
+                    throw;
+                }
+            }
         }
 
         return result;
-        // Stryker restore all
     }
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Fallback for types implementing IComparable")]
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "LinqToDB dynamic expression tree invokes CompareTo on comparable cursor key types; IsAotCompatible is false.")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Nullable<T> and Value property are intrinsically trimmable-safe when accessing dynamically.")]
     private static Expression BuildComparison(Expression left, Expression right, bool lessThan)
     {
-        // Stryker disable all : Logic already tested in core EF extensions tests
         Expression? result = null;
         if (left.Type == typeof(string))
         {
@@ -946,7 +955,6 @@ public sealed class KeysetBuilder<T>
         return result;
     }
 
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     private sealed class KeysetColumn
     {
         public LambdaExpression Selector { get; }
@@ -963,13 +971,12 @@ public sealed class KeysetBuilder<T>
             StringAccessor = CompileStringAccessor(selector, propertyType);
         }
 
-        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "ToString and IFormatProvider are generally preserved or we fallback.")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "LinqToDB cursor serialization probes ToString(string, IFormatProvider) on known key column types with CultureInfo fallback; IsAotCompatible is false.")]
         private static Func<T, string?> CompileStringAccessor(LambdaExpression selector, Type propertyType)
         {
             var param = selector.Parameters[0];
             Expression body = selector.Body;
 
-            // Stryker disable all : Reflection-based fallback string conversions for arbitrary types
             if (propertyType != typeof(string))
             {
                 var toStringFormatMethod = propertyType.GetMethod(ToStringMethodName, new[] { typeof(string), typeof(IFormatProvider) });
@@ -1000,7 +1007,6 @@ public sealed class KeysetBuilder<T>
             }
             var stringSelector = Expression.Lambda<Func<T, string?>>(body, param);
             return PaginationExpressionCache.GetOrCompile(stringSelector);
-            // Stryker restore all
         }
     }
 
@@ -1009,7 +1015,6 @@ public sealed class KeysetBuilder<T>
         private readonly ParameterExpression _source;
         private readonly Expression _target;
         public ParameterReplacer(ParameterExpression source, Expression target) { _source = source; _target = target; }
-        // Stryker disable once all
         protected override Expression VisitParameter(ParameterExpression node) => ReferenceEquals(node, _source) ? _target : base.VisitParameter(node);
     }
     private static void ValidateNotNullable(Type type, string name)

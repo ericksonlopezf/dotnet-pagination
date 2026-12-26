@@ -214,7 +214,8 @@ public partial class DbConnectionCursorExtensionsTests
             parameters,
             keySelector: e => (e.Id, e.Name));
 
-        await act.Should().ThrowAsync<FormatException>();
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithInnerException(typeof(FormatException));
     }
 
     [Fact]
@@ -533,5 +534,54 @@ public partial class DbConnectionCursorExtensionsTests
         pagedList.Should().NotBeNull();
         pagedList.StartCursor.Should().Be("CUSTOM_START");
         pagedList.EndCursor.Should().Be("CUSTOM_END");
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_2Keys_NullSecondKey_EncodesEmptySecondKey()
+    {
+        using var connection = await GetConnectionAsync();
+        var parameters = CursorPaginationParameters.Parse("first=5", null);
+        var sql = "SELECT * FROM Entities ORDER BY Id LIMIT @__Pagination_Limit__;";
+
+        var pagedList = await connection.ToCursorPagedListAsync<Entity, int, string?>(
+            sql,
+            parameters,
+            keySelector: e => (e.Id, (string?)null),
+            cursorDecoder: s => (int.Parse(s.Split('|')[0]), null));
+
+        pagedList.Should().NotBeNull();
+        pagedList.Count.Should().Be(5);
+        pagedList.StartCursor.Should().NotBeNull();
+    }
+
+    private sealed class NullToStringKey
+    {
+        public override string? ToString() => null;
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_2Keys_NullFirstKeyAndNullToStringKey_EncodesEmptyFirstKey()
+    {
+        using var connection = await GetConnectionAsync();
+        var parameters = CursorPaginationParameters.Parse("first=5", null);
+        var sql = "SELECT * FROM Entities ORDER BY Id LIMIT @__Pagination_Limit__;";
+
+        var pagedNullFirst = await connection.ToCursorPagedListAsync<Entity, string?, int>(
+            sql,
+            parameters,
+            keySelector: e => ((string?)null, e.Id),
+            cursorDecoder: s => (null, int.Parse(s.Split('|')[1])));
+
+        pagedNullFirst.Count.Should().Be(5);
+        HmacCursorEncoder.DevelopmentDefault.Decode(pagedNullFirst.StartCursor!).Should().StartWith("|");
+
+        var pagedNullToString = await connection.ToCursorPagedListAsync<Entity, NullToStringKey, NullToStringKey>(
+            sql,
+            parameters,
+            keySelector: _ => (new NullToStringKey(), new NullToStringKey()),
+            cursorDecoder: _ => (new NullToStringKey(), new NullToStringKey()));
+
+        pagedNullToString.Count.Should().Be(5);
+        HmacCursorEncoder.DevelopmentDefault.Decode(pagedNullToString.StartCursor!).Should().Be("|");
     }
 }

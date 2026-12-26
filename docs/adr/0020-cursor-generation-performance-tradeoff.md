@@ -22,7 +22,7 @@ Unlike competitors that only return the raw data and force the developer to manu
 We will consciously accept the ~0.9ms CPU overhead incurred by automatic cursor generation, parsing, and HMAC encryption. We will **not** strip out security or ergonomics to win synthetic benchmarks.
 
 ## Consequences
-- **Positive:** Developers receive enterprise-grade, tamper-proof keyset pagination with zero configuration.
+- **Positive:** Developers receive tamper-proof HMAC-signed keyset pagination with minimal configuration.
 - **Positive:** Prevents widespread security vulnerabilities such as ID-enumeration and cursor manipulation.
 - **Negative:** `EricksonLopez.Pagination` will technically rank slightly behind bare-bones ORM wrappers in synthetic micro-benchmarks that do not account for end-to-end cursor string generation.
 

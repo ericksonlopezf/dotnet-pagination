@@ -14,8 +14,7 @@ namespace EricksonLopez.Pagination.Benchmarks
     {
         public static void Main(string[] args)
         {
-            var config = ManualConfig.Create(DefaultConfig.Instance);
-            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args, config);
+            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
         }
     }
 
@@ -66,7 +65,7 @@ namespace EricksonLopez.Pagination.Benchmarks
         private const string CursorValue = "1234567890|abcdefghijklmnopqrstuvwxyz";
         private string _encodedBase64 = string.Empty;
         private string _encodedHmac = string.Empty;
-        private readonly ICursorEncoder _base64 = HmacCursorEncoder.DevelopmentDefault;
+        private readonly ICursorEncoder _base64 = Base64CursorEncoder.Default;
         private readonly ICursorEncoder _hmac = new HmacCursorEncoder("this-is-a-very-secret-key-that-is-long-enough");
 
         [GlobalSetup]

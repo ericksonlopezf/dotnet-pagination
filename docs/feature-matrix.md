@@ -442,10 +442,10 @@ Keyset/Cursor Pagination           ← Current validated position
         ↓
 AOT-first Pagination               ← Aspirational position (partially achieved)
         ↓
-Enterprise-grade Secure Pagination ← Target position (HMAC, versioning, Dapper, cross-persistence)
+Production Secure Pagination ← Target position (HMAC, versioning, Dapper, cross-persistence)
 ```
 
-**Verdict:** The library sits between **Keyset/Cursor Pagination** and **Enterprise-grade Secure Pagination**, having genuinely surpassed the "Modern Pagination" category through HMAC signing, cursor versioning, Dapper support, and DoS protection.
+**Verdict:** The library sits between **Keyset/Cursor Pagination** and **Production Secure Pagination**, having surpassed standard offset/cursor wrappers through HMAC signing, cursor versioning, Dapper support, and DoS protection.
 
 ### Positioning Statement
 

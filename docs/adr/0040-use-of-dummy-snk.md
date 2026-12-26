@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted
+Superseded by Ecosystem Strong-Name Signing Invariant (`EricksonLopez.snk` via CI `SNK_KEY` secret and `docs/adr/0039-...` / `Directory.Build.props`)
 
 ## Date
 
-2026-08-13
+2026-08-13 (Superseded 2026-09-04)
 
 ## Context
 

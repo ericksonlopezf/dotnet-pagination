@@ -11,7 +11,8 @@
     "reporters": [
       "html",
       "json",
-      "cleartext"
+      "cleartext",
+      "progress"
     ],
     "ignore-methods": [
       "*ConfigureAwait*"

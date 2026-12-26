@@ -150,7 +150,7 @@ public class PostgreSqlPaginationExtensionsTests
         count.Should().Be(0);
     }
 
-    // ----- Gap 2: BuildRowValuePredicate tests -----
+    // BuildRowValuePredicate tests
 
     [Fact]
     public void BuildRowValuePredicate_Forward_GeneratesCorrectSql()
@@ -263,6 +263,16 @@ public class PostgreSqlPaginationExtensionsTests
         var result = PostgreSqlPaginationExtensions.BuildRowValuePredicate(columns, values, lessThan: true);
         result.Sql.Should().NotBeNullOrWhiteSpace();
         result.Parameters.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task GetApproximateCountAsync_EmptySchemaName_SkipsSchemaRegexAndExecutes()
+    {
+        _connection.State.Returns(ConnectionState.Open);
+        _command.ExecuteScalarAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<object?>(42L));
+
+        var count = await _dbContext.GetApproximateCountAsync("users", schemaName: "");
+        count.Should().Be(42L);
     }
 }
 

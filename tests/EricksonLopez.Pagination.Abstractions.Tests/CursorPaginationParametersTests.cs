@@ -33,10 +33,53 @@ public class CursorPaginationParametersTests
     }
 
     [Fact]
-    public void GetPageSize_ReturnsFirst_WhenBothSet()
+    public void Init_BothFirstAndLast_ThrowsArgumentException()
     {
-        var p = new CursorPaginationParameters { First = 5, Last = 100 };
-        p.GetPageSize(10).Should().Be(5);
+        Action act = () => _ = new CursorPaginationParameters { First = 5, Last = 100 };
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Init_FirstAndBefore_ThrowsArgumentException()
+    {
+        Action act1 = () => _ = new CursorPaginationParameters { First = 5, Before = "cursor" };
+        Action act2 = () => _ = new CursorPaginationParameters { Before = "cursor", First = 5 };
+        act1.Should().Throw<ArgumentException>();
+        act2.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Init_LastAndAfter_ThrowsArgumentException()
+    {
+        Action act1 = () => _ = new CursorPaginationParameters { Last = 5, After = "cursor" };
+        Action act2 = () => _ = new CursorPaginationParameters { After = "cursor", Last = 5 };
+        act1.Should().Throw<ArgumentException>();
+        act2.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Init_AfterAndBefore_ThrowsArgumentException()
+    {
+        Action act1 = () => _ = new CursorPaginationParameters { After = "a", Before = "b" };
+        Action act2 = () => _ = new CursorPaginationParameters { Before = "b", After = "a" };
+        act1.Should().Throw<ArgumentException>();
+        act2.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void WithExpression_ContradictoryState_ThrowsArgumentException()
+    {
+        var forward = new CursorPaginationParameters { First = 10, After = "c1" };
+        Action act1 = () => _ = forward with { Last = 5 };
+        Action act2 = () => _ = forward with { Before = "c2" };
+        act1.Should().Throw<ArgumentException>();
+        act2.Should().Throw<ArgumentException>();
+
+        var backward = new CursorPaginationParameters { Last = 10, Before = "c2" };
+        Action act3 = () => _ = backward with { First = 5 };
+        Action act4 = () => _ = backward with { After = "c1" };
+        act3.Should().Throw<ArgumentException>();
+        act4.Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -48,21 +91,19 @@ public class CursorPaginationParametersTests
 
 
     [Fact]
-    public void AllProperties_AreInitOnly()
+    public void AllProperties_AreInitOnly_ForForwardAndBackward()
     {
-        // Verifies that record struct can be initialized and properties persist
-        var p = new CursorPaginationParameters
-        {
-            First = 5,
-            After = "cursor-after",
-            Last = 3,
-            Before = "cursor-before"
-        };
+        var forward = CursorPaginationParameters.Create(first: 5, after: "cursor-after");
+        forward.First.Should().Be(5);
+        forward.After.Should().Be("cursor-after");
+        forward.Last.Should().BeNull();
+        forward.Before.Should().BeNull();
 
-        p.First.Should().Be(5);
-        p.After.Should().Be("cursor-after");
-        p.Last.Should().Be(3);
-        p.Before.Should().Be("cursor-before");
+        var backward = CursorPaginationParameters.Create(last: 3, before: "cursor-before");
+        backward.First.Should().BeNull();
+        backward.After.Should().BeNull();
+        backward.Last.Should().Be(3);
+        backward.Before.Should().Be("cursor-before");
     }
     [Fact]
     public void GetPageSize_WithFirst_ReturnsFirst()
@@ -85,7 +126,6 @@ public class CursorPaginationParametersTests
         parameters.GetPageSize(20).Should().Be(20);
     }
 
-#if NET7_0_OR_GREATER
     [Fact]
     public void Parse_ValidString_ReturnsParameters()
     {
@@ -219,12 +259,11 @@ public class CursorPaginationParametersTests
 
 
     [Fact]
-    public void CursorPaginationParameters_Parse_NoRecognizedKeys_EmptyPairs_ReturnsDefault()
+    public void CursorPaginationParameters_TryParse_NoRecognizedKeys_EmptyPairs_ReturnsFalse()
     {
-        var result = CursorPaginationParameters.Parse("&&&", null);
-        result.Should().Be(CursorPaginationParameters.Default);
+        CursorPaginationParameters.TryParse("&&&", null, out var result).Should().BeFalse();
+        result.Should().Be(default(CursorPaginationParameters));
     }
-#endif
 }
 
 

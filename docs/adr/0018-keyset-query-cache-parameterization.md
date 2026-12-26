@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+**Superseded (v3.0.0)** — Replacing `Expression.Constant` with a typed `KeysetCursorValueBox<TValue>` field-access node (`Expression.Field(Expression.Constant(box), field)`) ensures EF Core parameterizes every cursor seek value into SQL `@__box_Value` parameters instead of inlining literal SQL constants and polluting DB query plan caches. *(Original 2026-08-11 analysis preserved below.)*
 
 ## Date
 

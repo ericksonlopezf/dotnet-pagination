@@ -332,6 +332,83 @@ public class QueryableExtensionsCoverageTests
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*IAsyncQueryProvider*");
     }
+
+    private sealed class DummyOperatorProvider : IFilterOperatorProvider<TestEntity>
+    {
+        public IReadOnlyDictionary<string, FilterOperatorHandler<TestEntity>> Operators { get; } =
+            new Dictionary<string, FilterOperatorHandler<TestEntity>>();
+    }
+
+    private sealed class EmptyServiceProvider : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => null;
+    }
+
+    private sealed class InfraWrappingQueryable<T> : IQueryable<T>, IAsyncEnumerable<T>, Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider>
+    {
+        private readonly IQueryable<T> _inner;
+        public InfraWrappingQueryable(IQueryable<T> inner) => _inner = inner;
+        public Type ElementType => _inner.ElementType;
+        public System.Linq.Expressions.Expression Expression => _inner.Expression;
+        public IQueryProvider Provider => _inner.Provider;
+        public IServiceProvider Instance { get; } = new EmptyServiceProvider();
+        public System.Collections.IEnumerator GetEnumerator() => _inner.GetEnumerator();
+        IEnumerator<T> IEnumerable<T>.GetEnumerator() => _inner.GetEnumerator();
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            ((IAsyncEnumerable<T>)_inner).GetAsyncEnumerator(cancellationToken);
+    }
+
+    [Fact]
+    public async Task QueryableExtensions_RemainingStreamingSortFilterAndLoggingBranches_ExecuteCleanly()
+    {
+        using var ctx = GetContext(5);
+        var query = ctx.Entities.OrderBy(e => e.Id);
+
+        // ToPagedAsyncEnumerable: explicit maxPageSize, options.MaxPageSize, and skipCount > int.MaxValue
+        var listExplicitMax = new List<TestEntity>();
+        await foreach (var item in query.ToPagedAsyncEnumerable(PaginationParameters.Create(1, 5), maxPageSize: 2))
+        {
+            listExplicitMax.Add(item);
+        }
+        listExplicitMax.Should().HaveCount(2);
+
+        var listOptionsMax = new List<TestEntity>();
+        await foreach (var item in query.ToPagedAsyncEnumerable(PaginationParameters.Create(1, 5), maxPageSize: null, options: new CustomPaginationOptions { MaxPageSize = 2 }))
+        {
+            listOptionsMax.Add(item);
+        }
+        listOptionsMax.Should().HaveCount(2);
+
+        var listOverflowSkip = new List<TestEntity>();
+        await foreach (var item in query.ToPagedAsyncEnumerable(PaginationParameters.Create(int.MaxValue, 10), maxPageSize: 10))
+        {
+            listOverflowSkip.Add(item);
+        }
+        listOverflowSkip.Should().BeEmpty();
+
+        // ApplySort with unrecognized suffix after space
+        Action actSort = () => query.ApplySort(SortParameters.From("Name invalid_dir"));
+        actSort.Should().Throw<Exception>();
+
+        // ApplyFilter null source, Ignore unknown fields returning null predicate, and customOperatorProvider branches
+        Action actNullFilter = () => ((IQueryable<TestEntity>)null!).ApplyFilter(FilterParameters.From("Name=A"));
+        actNullFilter.Should().Throw<ArgumentNullException>();
+
+        var ignored1 = query.ApplyFilter(FilterParameters.From("NonExistentField=1"), unknownFieldBehavior: FilterUnknownFieldBehavior.Ignore);
+        ignored1.Should().BeSameAs(query);
+
+        var provider = new DummyOperatorProvider();
+        var emptyCustom = query.ApplyFilter(default, provider);
+        emptyCustom.Should().BeSameAs(query);
+
+        var ignoredCustom = query.ApplyFilter(FilterParameters.From("NonExistentField=1"), provider, unknownFieldBehavior: FilterUnknownFieldBehavior.Ignore);
+        ignoredCustom.Should().BeSameAs(query);
+
+        // ApplyPaginationLimitsAndLog when serviceProvider returns null for ILoggerFactory (683#0)
+        var wrapped = new InfraWrappingQueryable<TestEntity>(query);
+        var capped = await wrapped.ToPagedListAsync(PaginationParameters.Create(1, 50), countTotal: false, maxPageSize: 2);
+        capped.Count.Should().Be(2);
+    }
 }
 
 

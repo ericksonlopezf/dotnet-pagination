@@ -11,10 +11,18 @@ namespace EricksonLopez.Pagination.AspNetCore;
 /// </summary>
 public sealed class PaginationParametersModelBinderProvider : IModelBinderProvider
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Creates an <see cref="IModelBinder"/> for pagination, cursor, filter, and sort parameter types.
+    /// </summary>
+    /// <param name="context">The model binder provider context describing the target model metadata.</param>
+    /// <returns>
+    /// A <see cref="BinderTypeModelBinder"/> for <see cref="PaginationParameters"/>, <see cref="CursorPaginationParameters"/>,
+    /// <see cref="FilterParameters"/>, or <see cref="SortParameters"/>; otherwise, <see langword="null"/>.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
     public IModelBinder? GetBinder(ModelBinderProviderContext context)
     {
-        if (context is null) throw new ArgumentNullException(nameof(context));
+        ArgumentNullException.ThrowIfNull(context);
 
         if (context.Metadata.ModelType == typeof(PaginationParameters))
         {

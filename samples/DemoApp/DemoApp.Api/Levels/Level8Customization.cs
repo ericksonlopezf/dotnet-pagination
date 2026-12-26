@@ -2,6 +2,7 @@
 using System;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Security.Cryptography;
 using System.Threading;
 using DemoApp.Domain;
 using DemoApp.Infrastructure;
@@ -15,20 +16,15 @@ using Microsoft.AspNetCore.Routing;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 8 — Extensibility and Security.
-/// Demonstrates: Custom ICursorEncoder, HmacCursorEncoder (secure),
-/// HmacCursorEncoder with TTL, FilterableAttribute, Base64CursorEncoder.Default,
-/// ICursorDecoderRegistry (AOT-safe), IFilterProvider&lt;T&gt;, GenerateFilterProviderAttribute,
-/// and RawCursorValue struct.
-/// </summary>
 public static class Level8Customization
 {
+    private static readonly byte[] EphemeralDemoKey = RandomNumberGenerator.GetBytes(32);
+
     public static void MapLevel8Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level8").WithTags("Level 8 - Extensibility and Security");
 
-        // ─── 8a. Custom ICursorEncoder (PlainText for local debugging) ───────
+        // 8a. Custom ICursorEncoder (PlainText for local debugging)
         group.MapGet("/products/custom-encoder", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -48,7 +44,7 @@ public static class Level8Customization
         })
         .WithSummary("Custom ICursorEncoder: PlainTextCursorEncoder for debugging (readable cursors)");
 
-        // ─── 8b. Base64CursorEncoder.Default — standard obfuscation ──────────
+        // 8b. Base64CursorEncoder.Default — standard obfuscation
         group.MapGet("/products/base64-encoder", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -65,14 +61,14 @@ public static class Level8Customization
         })
         .WithSummary("Base64CursorEncoder.Default: standard encoder (obfuscation only, no cryptographic signature)");
 
-        // ─── 8c. HmacCursorEncoder — HMAC-SHA256 signed cursors ──────────────
+        // 8c. HmacCursorEncoder — HMAC-SHA256 signed cursors
         group.MapGet("/products/hmac-encoder", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
             CancellationToken ct) =>
         {
             using var hmacEncoder = new HmacCursorEncoder(
-                secretKey: "DemoKey-MustBe32BytesLong-ForHMACSHA256");
+                secretKey: EphemeralDemoKey);
 
             var page = await db.Products
                 .Keyset(cursor, cursorEncoder: hmacEncoder)
@@ -84,14 +80,14 @@ public static class Level8Customization
         })
         .WithSummary("HmacCursorEncoder: HMAC-SHA256 signed cursors — prevents cursor tampering");
 
-        // ─── 8d. HmacCursorEncoder with TTL — time-expiring cursors ──────────
+        // 8d. HmacCursorEncoder with TTL — time-expiring cursors
         group.MapGet("/products/ttl-encoder", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
             CancellationToken ct) =>
         {
             using var ttlEncoder = new HmacCursorEncoder(
-                secretKey: "DemoKey-MustBe32BytesLong-ForHMACSHA256",
+                secretKey: EphemeralDemoKey,
                 timeToLive: TimeSpan.FromMinutes(10),
                 clockSkewTolerance: TimeSpan.FromSeconds(30));
 
@@ -115,7 +111,7 @@ public static class Level8Customization
         })
         .WithSummary("HmacCursorEncoder + TTL: time-bound cursors — ExpiredPaginationCursorException on expiration");
 
-        // ─── 8e. FilterableAttribute — declarative filter allowlist ──────────
+        // 8e. FilterableAttribute — declarative filter allowlist
         group.MapGet("/products/filterable-attr", async (
             [AsParameters] PaginationParameters pagination,
             [AsParameters] FilterParameters filter,
@@ -141,7 +137,7 @@ public static class Level8Customization
         })
         .WithSummary("FilterableAttribute: declarative allowlist — protects sensitive properties against filter injection");
 
-        // ─── 8f. ICursorReplayStore — cluster replay protection store ────────
+        // 8f. ICursorReplayStore — cluster replay protection store
         group.MapGet("/products/custom-replay-store", async (
             [AsParameters] CursorPaginationParameters cursor,
             ApplicationDbContext db,
@@ -149,7 +145,7 @@ public static class Level8Customization
         {
             ICursorReplayStore customStore = new InMemoryCursorReplayStore();
             using var encoder = new HmacCursorEncoder(
-                secretKey: "DemoKey-MustBe32BytesLong-ForHMACSHA256",
+                secretKey: EphemeralDemoKey,
                 replayStore: customStore);
 
             var page = await db.Products
@@ -162,7 +158,7 @@ public static class Level8Customization
         })
         .WithSummary("ICursorReplayStore: implementation and registration of replay protection store for clusters");
 
-        // ─── 8g. ICursorDecoderRegistry — AOT-safe cursor decoders ────────────
+        // 8g. ICursorDecoderRegistry — AOT-safe cursor decoders
         group.MapGet("/products/aot-decoder-registry", () =>
         {
             var registry = new InMemoryCursorDecoderRegistry();
@@ -191,7 +187,7 @@ public static class Level8Customization
         })
         .WithSummary("ICursorDecoderRegistry + InMemoryCursorDecoderRegistry: AOT-safe typed cursor decoding");
 
-        // ─── 8h. IFilterProvider<T> — AOT-safe filtering ─────────────────────
+        // 8h. IFilterProvider<T> — AOT-safe filtering
         group.MapGet("/products/aot-filter-provider", async (
             [AsParameters] PaginationParameters pagination,
             [AsParameters] FilterParameters filter,
@@ -218,7 +214,7 @@ public static class Level8Customization
         })
         .WithSummary("IFilterProvider<T> + [GenerateFilterProvider]: AOT-safe filtering without reflection");
 
-        // ─── 8i. RawCursorValue struct — double-encoding prevention ──────────
+        // 8i. RawCursorValue struct — double-encoding prevention
         group.MapGet("/products/raw-cursor-value", () =>
         {
             var raw = new RawCursorValue("42");
@@ -236,7 +232,7 @@ public static class Level8Customization
         })
         .WithSummary("RawCursorValue: strongly-typed wrapper for unencoded cursors — prevents double-encoding");
 
-        // ─── 8j. PaginationETagOptions.CustomETagFactory — AOT-safe ETag ─────
+        // 8j. PaginationETagOptions.CustomETagFactory — AOT-safe ETag
         group.MapGet("/products/custom-etag-factory", async (
             [AsParameters] PaginationParameters pagination,
             HttpContext httpContext,
@@ -283,12 +279,11 @@ public static class Level8Customization
     {
         public string? Encode(string? rawCursor) => string.IsNullOrEmpty(rawCursor) ? null : $"[PT]-{rawCursor}";
         public string? Decode(string? opaqueCursor) => opaqueCursor?.Replace("[PT]-", string.Empty);
+        public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? opaqueCursor, System.Threading.CancellationToken cancellationToken = default)
+            => new(Decode(opaqueCursor));
     }
 }
 
-/// <summary>
-/// Manual implementation of IFilterProvider&lt;Product&gt; for AOT demo (endpoint 8h).
-/// </summary>
 file sealed class ProductNameFilterProvider : IFilterProvider<Product>
 {
     public Expression<Func<Product, bool>>? Build(FilterParameters filter)
@@ -313,9 +308,6 @@ file sealed class ProductNameFilterProvider : IFilterProvider<Product>
     }
 }
 
-/// <summary>
-/// Demonstration model for [FilterableAttribute] (endpoint 8e).
-/// </summary>
 file sealed class FilterableProductDemo
 {
     /// <summary>Product name — DSL filtering permitted.</summary>

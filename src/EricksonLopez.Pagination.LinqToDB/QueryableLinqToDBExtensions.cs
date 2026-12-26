@@ -31,7 +31,7 @@ public static class QueryableLinqToDBExtensions
         CursorPaginationParameters parameters,
         int defaultPageSize = 10,
         ICursorEncoder? cursorEncoder = null,
-        bool acceptLegacyCursors = true)
+        bool acceptLegacyCursors = false)
     {
         return new KeysetBuilder<T>(source, parameters, defaultPageSize, cursorEncoder, acceptLegacyCursors);
     }
@@ -50,6 +50,7 @@ public static class QueryableLinqToDBExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the paged list.
     /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static async Task<IPagedList<T>> ToPagedListAsync<T>(
         this IQueryable<T> source,
         PaginationParameters parameters,
@@ -58,18 +59,19 @@ public static class QueryableLinqToDBExtensions
         IPaginationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once all
         var actualMaxPageSize = maxPageSize ?? options?.MaxPageSize ?? PaginationSettings.MaxPageSize;
         var effectivePageSize = Math.Min(parameters.PageSize, actualMaxPageSize);
         long skip = ((long)parameters.Page - 1L) * effectivePageSize;
-        // Stryker disable once all : Overflow clamping on skip > int.MaxValue
-        var skipAmount = skip > int.MaxValue ? int.MaxValue : (int)skip;
+        if (skip > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
+        }
+        var skipAmount = (int)skip;
 
         if (countTotal)
         {
             var count = await source.CountAsync(cancellationToken).ConfigureAwait(false);
 
-            // Stryker disable once all
             if (count == 0)
             {
                 return PagedList<T>.Empty(parameters);
@@ -85,13 +87,13 @@ public static class QueryableLinqToDBExtensions
         }
         else
         {
+            var takeCount = effectivePageSize == int.MaxValue ? int.MaxValue : effectivePageSize + 1;
             var items = await source
                 .Skip(skipAmount)
-                .Take(effectivePageSize + 1)
+                .Take(takeCount)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            // Stryker disable once all
             var hasNextPage = items.Count > effectivePageSize;
             if (hasNextPage)
             {
@@ -118,6 +120,7 @@ public static class QueryableLinqToDBExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the projected paged list.
     /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static async Task<IPagedList<TResult>> ToPagedListAsync<T, TResult>(
         this IQueryable<T> source,
         Expression<Func<T, TResult>> selector,
@@ -127,12 +130,14 @@ public static class QueryableLinqToDBExtensions
         CancellationToken cancellationToken = default,
         IPaginationOptions? options = null)
     {
-        // Stryker disable once all
         var actualMaxPageSize = maxPageSize ?? options?.MaxPageSize ?? PaginationSettings.MaxPageSize;
         var effectivePageSize = Math.Min(parameters.PageSize, actualMaxPageSize);
         long skip = ((long)parameters.Page - 1L) * effectivePageSize;
-        // Stryker disable once all : Overflow clamping on skip > int.MaxValue
-        var skipAmount = skip > int.MaxValue ? int.MaxValue : (int)skip;
+        if (skip > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters), "Page is too large, resulting in a skip offset that exceeds int.MaxValue. Strongly consider cursor pagination for deep offsets.");
+        }
+        var skipAmount = (int)skip;
 
         if (countTotal)
         {
@@ -150,14 +155,14 @@ public static class QueryableLinqToDBExtensions
         }
         else
         {
+            var takeCount = effectivePageSize == int.MaxValue ? int.MaxValue : effectivePageSize + 1;
             var items = await source
                 .Skip(skipAmount)
-                .Take(effectivePageSize + 1)
+                .Take(takeCount)
                 .Select(selector)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            // Stryker disable once all
             var hasNextPage = items.Count > effectivePageSize;
             if (hasNextPage) items.RemoveAt(effectivePageSize);
 
@@ -178,6 +183,7 @@ public static class QueryableLinqToDBExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the paged list without computing total count.
     /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static Task<IPagedList<T>> ToPagedListWithoutCountAsync<T>(
         this IQueryable<T> source,
         PaginationParameters parameters,
@@ -185,7 +191,6 @@ public static class QueryableLinqToDBExtensions
         IPaginationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Stryker disable once boolean : countTotal is explicitly false
         return source.ToPagedListAsync(parameters, countTotal: false, maxPageSize, options, cancellationToken);
     }
 
@@ -204,6 +209,7 @@ public static class QueryableLinqToDBExtensions
     /// A task representing the asynchronous operation.
     /// The task result contains the projected paged list without computing total count.
     /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">The computed skip offset exceeds <see cref="int.MaxValue"/>.</exception>
     public static Task<IPagedList<TResult>> ToPagedListWithoutCountAsync<T, TResult>(
         this IQueryable<T> source,
         Expression<Func<T, TResult>> selector,
@@ -212,7 +218,6 @@ public static class QueryableLinqToDBExtensions
         CancellationToken cancellationToken = default,
         IPaginationOptions? options = null)
     {
-        // Stryker disable once boolean : countTotal is explicitly false
         return source.ToPagedListAsync(selector, parameters, countTotal: false, maxPageSize, cancellationToken, options);
     }
 }

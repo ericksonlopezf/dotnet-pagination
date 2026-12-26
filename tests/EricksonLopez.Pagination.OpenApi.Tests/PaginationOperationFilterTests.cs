@@ -2,10 +2,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using EricksonLopez.Pagination.Abstractions;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Xunit;
 
@@ -41,7 +41,7 @@ public class PaginationOperationFilterTests
                 });
             }
         }
-        return new OperationFilterContext(apiDescription, null, null, methodInfo);
+        return new OperationFilterContext(apiDescription, null!, null!, null!, methodInfo!);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "page" },
                 new OpenApiParameter { Name = "pageSize" }
@@ -82,7 +82,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "first" },
                 new OpenApiParameter { Name = "last" },
@@ -110,13 +110,14 @@ public class PaginationOperationFilterTests
         filter.Apply(operation, context);
 
         operation.Parameters.Should().NotBeNull();
-        var filterParam = operation.Parameters.FirstOrDefault(p => p.Name == "filter");
+        var filterParam = operation.Parameters!.FirstOrDefault(p => p.Name == "filter");
         filterParam.Should().NotBeNull();
         filterParam!.Required.Should().BeFalse();
         filterParam.Schema.Should().NotBeNull();
-        filterParam.Schema.Type.Should().Be("string");
+        filterParam.Schema!.Type.Should().Be(JsonSchemaType.String);
         filterParam.Description.Should().Contain("comma-separated filter expression").And.Contain("Supported operators:").And.Contain("starts with").And.Contain("Example:");
-        filterParam.Example.Should().BeOfType<Microsoft.OpenApi.Any.OpenApiString>().Which.Value.Should().Be("name~=John,age>=18,isActive=true");
+        filterParam.Example.Should().NotBeNull();
+        filterParam.Example!.GetValue<string>().Should().Be("name~=John,age>=18,isActive=true");
     }
 
     [Fact]
@@ -125,7 +126,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "filter" }
             }
@@ -147,7 +148,7 @@ public class PaginationOperationFilterTests
 
         filter.Apply(operation, context);
 
-        operation.Parameters.Should().BeEmpty(); // Should return early and not inject any parameters
+        operation.Parameters.Should().BeNullOrEmpty();
     }
 
     [Fact]
@@ -156,9 +157,11 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
-                new OpenApiParameter { Name = "otherParam" }
+                new OpenApiParameter { Name = "otherParam" },
+                new OpenApiParameter { Name = "" },
+                new OpenApiParameterReference("SharedParam")
             }
         };
         var context = CreateContext(nameof(DummyController.WithPagination));
@@ -166,7 +169,7 @@ public class PaginationOperationFilterTests
         filter.Apply(operation, context);
 
         var other = operation.Parameters.First(p => p.Name == "otherParam");
-        other.Description.Should().BeNull(); // Unchanged
+        other.Description.Should().BeNull();
     }
 
     [Theory]
@@ -180,13 +183,14 @@ public class PaginationOperationFilterTests
 
         filter.Apply(operation, context);
 
-        var sortByParam = operation.Parameters.FirstOrDefault(p => p.Name == "sortBy");
+        var sortByParam = operation.Parameters!.FirstOrDefault(p => p.Name == "sortBy");
         sortByParam.Should().NotBeNull();
         sortByParam!.Required.Should().BeFalse();
         sortByParam.Schema.Should().NotBeNull();
-        sortByParam.Schema.Type.Should().Be("string");
+        sortByParam.Schema!.Type.Should().Be(JsonSchemaType.String);
         sortByParam.Description.Should().Contain("Comma-separated sort expression").And.Contain("Each clause is a property name").And.Contain("Example:");
-        sortByParam.Example.Should().BeOfType<Microsoft.OpenApi.Any.OpenApiString>().Which.Value.Should().Be("name asc,createdAt desc");
+        sortByParam.Example.Should().NotBeNull();
+        sortByParam.Example!.GetValue<string>().Should().Be("name asc,createdAt desc");
     }
 
     [Fact]
@@ -195,7 +199,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "sortBy", Description = "Custom Description" }
             }
@@ -205,7 +209,7 @@ public class PaginationOperationFilterTests
         filter.Apply(operation, context);
 
         var sortByParam = operation.Parameters.First(p => p.Name == "sortBy");
-        sortByParam.Description.Should().Be("Custom Description"); // Unchanged
+        sortByParam.Description.Should().Be("Custom Description");
         operation.Parameters.Should().HaveCount(1);
     }
 
@@ -226,7 +230,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "page", Description = "Epage" },
                 new OpenApiParameter { Name = "pageSize", Description = "EpageSize" },
@@ -234,8 +238,8 @@ public class PaginationOperationFilterTests
                 new OpenApiParameter { Name = "last", Description = "Elast" },
                 new OpenApiParameter { Name = "after", Description = "Eafter" },
                 new OpenApiParameter { Name = "before", Description = "Ebefore" },
-                new OpenApiParameter { Name = "filter", Description = "Efilter", Example = new Microsoft.OpenApi.Any.OpenApiString("ex") },
-                new OpenApiParameter { Name = "sortBy", Description = "Esort", Example = new Microsoft.OpenApi.Any.OpenApiString("ex") },
+                new OpenApiParameter { Name = "filter", Description = "Efilter", Example = JsonValue.Create("ex") },
+                new OpenApiParameter { Name = "sortBy", Description = "Esort", Example = JsonValue.Create("ex") },
                 new OpenApiParameter { Name = "sort", Description = "Esort2" }
             }
         };
@@ -250,9 +254,9 @@ public class PaginationOperationFilterTests
         operation.Parameters.First(p => p.Name == "after").Description.Should().Be("Eafter");
         operation.Parameters.First(p => p.Name == "before").Description.Should().Be("Ebefore");
         operation.Parameters.First(p => p.Name == "filter").Description.Should().Be("Efilter");
-        operation.Parameters.First(p => p.Name == "filter").Example.Should().BeOfType<Microsoft.OpenApi.Any.OpenApiString>().Which.Value.Should().Be("ex");
+        operation.Parameters.First(p => p.Name == "filter").Example!.GetValue<string>().Should().Be("ex");
         operation.Parameters.First(p => p.Name == "sortBy").Description.Should().Be("Esort");
-        operation.Parameters.First(p => p.Name == "sortBy").Example.Should().BeOfType<Microsoft.OpenApi.Any.OpenApiString>().Which.Value.Should().Be("ex");
+        operation.Parameters.First(p => p.Name == "sortBy").Example!.GetValue<string>().Should().Be("ex");
         operation.Parameters.First(p => p.Name == "sort").Description.Should().Be("Esort2");
     }
 
@@ -262,7 +266,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "filter", Description = "Custom" }
             }
@@ -282,7 +286,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = paramName }
             }
@@ -302,7 +306,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "page" },
                 new OpenApiParameter { Name = "first" }
@@ -322,7 +326,7 @@ public class PaginationOperationFilterTests
     public void Apply_WithSortParameters_DetectsParameters()
     {
         var filter = new PaginationOperationFilter();
-        var operation = new OpenApiOperation { Parameters = new List<OpenApiParameter>() };
+        var operation = new OpenApiOperation { Parameters = new List<IOpenApiParameter>() };
         var context = CreateContext(nameof(DummyController.WithSortParameters));
 
         filter.Apply(operation, context);
@@ -336,7 +340,7 @@ public class PaginationOperationFilterTests
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation
         {
-            Parameters = new List<OpenApiParameter>
+            Parameters = new List<IOpenApiParameter>
             {
                 new OpenApiParameter { Name = "page" },
                 new OpenApiParameter { Name = "pageSize" },
@@ -364,18 +368,92 @@ public class PaginationOperationFilterTests
 
         var filterParam = operation.Parameters.First(p => p.Name == "filter");
         filterParam.Description.Should().Contain("comma-separated filter expression").And.Contain("Supported operators:").And.Contain("starts with").And.Contain("Example:");
-        filterParam.Example.Should().BeOfType<Microsoft.OpenApi.Any.OpenApiString>().Which.Value.Should().Be("name~=John,age>=18,isActive=true");
+        filterParam.Example!.GetValue<string>().Should().Be("name~=John,age>=18,isActive=true");
 
         var sortByParam = operation.Parameters.First(p => p.Name == "sortBy");
         sortByParam.Description.Should().Contain("Comma-separated sort expression").And.Contain("Each clause is a property name").And.Contain("Example:");
-        sortByParam.Example.Should().BeOfType<Microsoft.OpenApi.Any.OpenApiString>().Which.Value.Should().Be("name asc,createdAt desc");
+        sortByParam.Example!.GetValue<string>().Should().Be("name asc,createdAt desc");
 
         var sortParam = operation.Parameters.First(p => p.Name == "sort");
         sortParam.Description.Should().Contain("Comma-separated sort expression").And.Contain("Each clause is a property name").And.Contain("Example:");
-        sortParam.Example.Should().BeOfType<Microsoft.OpenApi.Any.OpenApiString>().Which.Value.Should().Be("name asc,createdAt desc");
+        sortParam.Example!.GetValue<string>().Should().Be("name asc,createdAt desc");
+    }
+
+    [Fact]
+    public void Apply_WhenApiDescriptionIsNull_DoesNotThrow()
+    {
+        var filter = new PaginationOperationFilter();
+        var operation = new OpenApiOperation();
+        var context = new OperationFilterContext(null!, null!, null!, null!, null!);
+
+        filter.Apply(operation, context);
+
+        operation.Parameters?.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Apply_WhenParametersIsNull_InitializesParameters()
+    {
+        var filter = new PaginationOperationFilter();
+        var operation = new OpenApiOperation { Parameters = null };
+        var context = CreateContext(nameof(DummyController.WithPagination));
+
+        filter.Apply(operation, context);
+
+        operation.Parameters.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Apply_WhenParametersIsArray_CopiesAndInjectsMissingFilter()
+    {
+        var filter = new PaginationOperationFilter();
+        var operation = new OpenApiOperation
+        {
+            Parameters = new System.Collections.ObjectModel.Collection<IOpenApiParameter>
+            {
+                new OpenApiParameter { Name = "other" }
+            }
+        };
+        var context = CreateContext(nameof(DummyController.WithFilter));
+
+        filter.Apply(operation, context);
+
+        operation.Parameters.Should().Contain(p => p.Name == "filter");
+    }
+
+    [Fact]
+    public void Apply_WhenSortParameterAlreadyExists_DoesNotInjectDuplicateSortBy()
+    {
+        var filter = new PaginationOperationFilter();
+        var operation = new OpenApiOperation
+        {
+            Parameters = new List<IOpenApiParameter>
+            {
+                new OpenApiParameter { Name = "sort" }
+            }
+        };
+        var context = CreateContext(nameof(DummyController.WithSortAndPagination));
+
+        filter.Apply(operation, context);
+
+        operation.Parameters.Count(p =>
+            string.Equals(p.Name, "sort", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p.Name, "sortBy", StringComparison.OrdinalIgnoreCase)).Should().Be(1);
+    }
+
+    [Fact]
+    public void Apply_WhenParametersIsReadOnlyArray_ReplacesAndInjectsMissingFilter()
+    {
+        var filter = new PaginationOperationFilter();
+        var operation = new OpenApiOperation
+        {
+            Parameters = new IOpenApiParameter[] { new OpenApiParameter { Name = "other" } }
+        };
+        var context = CreateContext(nameof(DummyController.WithFilter));
+
+        filter.Apply(operation, context);
+
+        operation.Parameters.IsReadOnly.Should().BeFalse();
+        operation.Parameters.Should().Contain(p => p.Name == "filter");
     }
 }
-
-
-
-

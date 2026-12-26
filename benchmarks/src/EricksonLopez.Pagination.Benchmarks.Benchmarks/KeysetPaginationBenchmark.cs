@@ -14,8 +14,7 @@ public class KeysetPaginationBenchmark : PaginationBenchmarkBase
 {
     private PaginationParameters _parameters = null!;
 
-    [GlobalSetup]
-    public void KeysetSetup()
+    public override void GlobalSetup()
     {
         base.GlobalSetup();
         

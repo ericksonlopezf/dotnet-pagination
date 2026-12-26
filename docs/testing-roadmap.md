@@ -68,7 +68,7 @@ src/
 
 ## 4. Execution Cycle per Unit
 
-Each work unit is processed strictly according to the 17-step idempotent protocol defined in `AUDITORIA TESTING - MUTATION.md`:
+Each work unit is processed strictly according to the 17-step idempotent testing and mutation verification protocol:
 
 1. **READ**: Read `TESTING-ROADMAP.md` to identify the active unit.
 2. **RECONCILE**: Inspect current source code and existing tests against the roadmap.
@@ -105,8 +105,8 @@ All configuration files strictly enforce the ecosystem invariant:
 ```
 
 ### Anti-Gaming Compliance (§11)
-- **Zero Blacklist Methods**: No guard clauses (`ThrowIf*`, `*Exception*`, `Guard*`) or memory scrubbing methods are suppressed in `ignore-methods`.
-- **Authorized Whitelist Only**: Only `ConfigureAwait`, observation logging/metrics, runtime array pooling, and deterministic disposal hooks are excluded.
+- **Zero Blacklist Methods**: No guard clauses (`ThrowIf*`, `*Exception*`, `Guard*`), cryptographic zeroing (`ZeroMemory`, `CryptographicOperations`), or domain validation methods are suppressed in `ignore-methods`.
+- **Authorized Minimal Scope**: Only `*ConfigureAwait*` (async context configuration noise) is excluded in `stryker-*.json` configs; disposal, security checks, and guard clauses are actively mutated and verified.
 
 ### Source Generators
 Source generator logic is treated as critical production code and covered under dedicated Stryker.NET configurations.

@@ -85,6 +85,7 @@ public class FilterProviderTests
         Expression<Func<TestItem, bool>> expr2 = x => x.Name == "Alice";
 
         var combined = expr1.And(expr2);
+        combined.Parameters[0].Name.Should().Be("x");
         var compiled = combined.Compile();
 
         compiled(new TestItem { Age = 20, Name = "Alice" }).Should().BeTrue();
@@ -143,6 +144,7 @@ public class FilterProviderTests
         Expression<Func<TestItem, bool>> expr2 = y => y.Age > 30;
 
         var combined = expr1.And(expr2);
+        combined.Parameters[0].Name.Should().Be("x");
         var compiled = combined.Compile();
 
         var matching = new TestItem { Age = 35, Tags = new[] { "urgent", "review" } };

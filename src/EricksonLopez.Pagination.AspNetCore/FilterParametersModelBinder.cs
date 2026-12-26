@@ -38,7 +38,6 @@ public sealed class FilterParametersModelBinder : IModelBinder
                 return Task.CompletedTask;
             }
 
-#if NET7_0_OR_GREATER
             if (FilterParameters.TryParse(value, null, out var filter))
             {
                 bindingContext.Result = ModelBindingResult.Success(filter);
@@ -48,9 +47,6 @@ public sealed class FilterParametersModelBinder : IModelBinder
                 bindingContext.ModelState.AddModelError(bindingContext.ModelName, $"The value '{value}' is not a valid filter expression.");
                 bindingContext.Result = ModelBindingResult.Failed();
             }
-#else
-            bindingContext.Result = ModelBindingResult.Success(FilterParameters.From(value));
-#endif
         }
         return Task.CompletedTask;
     }

@@ -1,62 +1,28 @@
 # EricksonLopez.Pagination.Blazor
 
-Blazor UI components for the `EricksonLopez.Pagination` ecosystem.
+Headless and preset-styled Blazor UI pagination components (`PagedListPager<T>`, `CursorPagedListPager<T>`) for `EricksonLopez.Pagination`, targeting `net10.0` with full Native AOT compatibility (`IsAotCompatible=true`).
 
-## Overview
-
-This package provides accessible, customizable, and headless-capable pagination components for both offset-based and cursor-based pagination in Blazor (Server, WebAssembly, and Auto modes).
+> **Full Ecosystem Documentation:** [Repository README](https://github.com/ericksonlopezf/dotnet-pagination#readme) | [Official Docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | [Web Portal](https://ericksonlopez.dev/pagination)
 
 ## Installation
 
-```xml
-<PackageReference Include="EricksonLopez.Pagination.Blazor" Version="2.0.0" />
+```bash
+dotnet add package EricksonLopez.Pagination.Blazor
 ```
 
-## Usage
+## Quick Start
 
-### 1. Offset Pagination Component (`PagedListPager`)
-
-```razor
-@using EricksonLopez.Pagination.Blazor
-
-<PagedListPager 
-    PagedList="@myPagedList" 
-    OnPageChanged="LoadPage" 
-    Preset="PaginationUIOptions.Bootstrap" />
-```
-
-### 2. Cursor Pagination Component (`CursorPagedListPager`)
-
-```razor
-@using EricksonLopez.Pagination.Blazor
-
-<CursorPagedListPager 
-    PagedList="@myCursorPagedList" 
-    OnNextPage="LoadNextPage" 
-    OnPreviousPage="LoadPreviousPage" 
-    Preset="PaginationUIOptions.Tailwind" />
-```
-
-## Styling & Presets
-
-You can apply CSS classes directly via parameters or globally via dependency injection.
-
-### Global Configuration (Program.cs)
-
-**Step 1:** Call `AddPaginationBlazor()` to ensure `IOptions<PaginationUIOptions>` is registered:
+Register optional global theme presets in `Program.cs`, then render `PagedListPager<T>` or `CursorPagedListPager<T>` in Razor components:
 
 ```csharp
-// Program.cs — required for global theming to work
-builder.Services.AddPaginationBlazor();
-```
+using EricksonLopez.Pagination.Blazor;
+using Microsoft.AspNetCore.Builder;
 
-**Step 2 (optional):** Override the default CSS classes:
+var builder = WebApplication.CreateBuilder(args);
 
-```csharp
-builder.Services.Configure<PaginationUIOptions>(options =>
+builder.Services.AddPaginationBlazor(static options =>
 {
     var preset = PaginationUIOptions.Bootstrap;
-    options.ContainerClass = preset.ContainerClass;
     options.PaginationClass = preset.PaginationClass;
     options.ListClass = preset.ListClass;
     options.ItemClass = preset.ItemClass;
@@ -66,41 +32,26 @@ builder.Services.Configure<PaginationUIOptions>(options =>
 });
 ```
 
-Or use the shorthand delegate overload:
-
-```csharp
-builder.Services.AddPaginationBlazor(options =>
-{
-    var preset = PaginationUIOptions.Bootstrap;
-    options.ListClass = preset.ListClass;
-    options.ItemClass = preset.ItemClass;
-    options.LinkClass = preset.LinkClass;
-    options.ActiveClass = preset.ActiveClass;
-    options.DisabledClass = preset.DisabledClass;
-});
-```
-
-> **Note:** If `AddPaginationBlazor()` is not called, the components still work — they fall back to headless/unstyled mode. The per-component `Preset` parameter can always be used without any DI registration.
-
-
-### Pre-defined Presets
-- `PaginationUIOptions.Bootstrap` (Bootstrap 5)
-- `PaginationUIOptions.Tailwind` (Tailwind CSS)
-
-## Headless Mode
-
-If the default markup doesn't fit your needs, you can use the `HeadlessTemplate` to render your own custom UI while the component manages the state and events.
-
 ```razor
-<PagedListPager PagedList="@myPagedList" OnPageChanged="LoadPage">
-    <HeadlessTemplate Context="pager">
-        <button disabled="@(!pager.PagedList.HasPreviousPage)" @onclick="() => pager.GoToPage(pager.PagedList.Page - 1)">
-            Prev
-        </button>
-        <span>Page @pager.PagedList.Page</span>
-        <button disabled="@(!pager.PagedList.HasNextPage)" @onclick="() => pager.GoToPage(pager.PagedList.Page + 1)">
-            Next
-        </button>
-    </HeadlessTemplate>
-</PagedListPager>
+@using EricksonLopez.Pagination.Blazor
+
+<PagedListPager
+    PagedList="@_pagedProducts"
+    OnPageChanged="LoadPageAsync"
+    Preset="PaginationUIOptions.Tailwind" />
+
+<CursorPagedListPager
+    PagedList="@_cursorProducts"
+    OnNextPage="LoadNextAsync"
+    OnPreviousPage="LoadPreviousAsync"
+    Preset="PaginationUIOptions.Bootstrap" />
 ```
+
+## Key Types & Capabilities
+
+| Type / Extension | Responsibility | Native AOT |
+|---|---|:---:|
+| `PagedListPager<T>` | Accessible Razor pager component for `IPagedList<T>` offset pages with `HeadlessTemplate` | ✅ |
+| `CursorPagedListPager<T>` | Accessible Razor pager component for `ICursorPagedList<T>` forward/backward cursor pages | ✅ |
+| `PaginationUIOptions` | CSS class configuration with `Bootstrap`, `Bootstrap5`, and `Tailwind` presets | ✅ |
+| `PaginationBlazorServiceCollectionExtensions` | `AddPaginationBlazor(...)` DI registration for `IOptions<PaginationUIOptions>` | ✅ |

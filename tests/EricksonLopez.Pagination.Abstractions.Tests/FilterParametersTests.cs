@@ -29,7 +29,6 @@ public class FilterParametersTests
         p.ToString().Should().Be("name~=John");
     }
 
-#if NET7_0_OR_GREATER
     [Fact]
     public void Parse_ValidString_ReturnsParameters()
     {
@@ -206,13 +205,12 @@ public class FilterParametersTests
     [Fact]
     public void FilterParameters_Parse_TooManyClauses_ReturnsFalse()
     {
-        // Max complexity is 10. We will provide 11 clauses.
-        var str = string.Join("|", Enumerable.Repeat("name:eq:John", 11));
+        // Absolute max clause complexity in Abstractions TryParse is 50. Provide 51 valid comma clauses.
+        var str = string.Join(",", Enumerable.Repeat("name=John", 51));
         var success = FilterParameters.TryParse(str, null, out var result);
         success.Should().BeFalse();
         result.Should().Be(default(FilterParameters));
     }
-#endif
 
     [Property]
     public void From_WithNonNullString_PreservesStringAndHasValue(NonNull<string> nonNull)

@@ -212,6 +212,8 @@ public class DapperKeysetBuilderTests
     {
         public string? Encode(string? cursor) => cursor;
         public string? Decode(string? cursor) => throw new FormatException("Invalid");
+        public System.Threading.Tasks.ValueTask<string?> DecodeAsync(string? cursor, System.Threading.CancellationToken cancellationToken = default)
+            => System.Threading.Tasks.ValueTask.FromException<string?>(new FormatException("Invalid"));
     }
 
     [Fact]
@@ -424,6 +426,94 @@ public class DapperKeysetBuilderTests
             .ExecuteAsync();
 
         page.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task BuildCursorString_SingleColumn_WithPipe_IsEscaped()
+    {
+        using var connection = await GetConnectionAsync();
+
+        var page = await new DapperKeysetBuilder<Product>(connection, CursorPaginationParameters.Parse("first=1", null))
+            .Select("*")
+            .From("Products")
+            .OrderBy("Id")
+            .WithCursorColumns(p => "Prefix|" + p.Id.ToString())
+            .ExecuteAsync();
+
+        var raw = HmacCursorEncoder.DevelopmentDefault.Decode(page.StartCursor);
+        raw.Should().Be("Prefix%7C1");
+    }
+
+    [Fact]
+    public async Task BuildCursorString_SingleColumn_WithPercentAndPipe_IsEscapedCorrectly()
+    {
+        using var connection = await GetConnectionAsync();
+
+        var page = await new DapperKeysetBuilder<Product>(connection, CursorPaginationParameters.Parse("first=1", null))
+            .Select("*")
+            .From("Products")
+            .OrderBy("Id")
+            .WithCursorColumns(p => "100%|Pass|" + p.Id.ToString())
+            .ExecuteAsync();
+
+        var raw = HmacCursorEncoder.DevelopmentDefault.Decode(page.StartCursor);
+        raw.Should().Be("100%25%7CPass%7C1");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SingleColumn_WithPipe_RoundTripSucceeds()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+
+        await connection.ExecuteAsync(@"
+            CREATE TABLE Items (
+                Code TEXT PRIMARY KEY,
+                Value INTEGER NOT NULL
+            )");
+
+        await connection.ExecuteAsync("INSERT INTO Items VALUES ('A|1', 10)");
+        await connection.ExecuteAsync("INSERT INTO Items VALUES ('A|2', 20)");
+        await connection.ExecuteAsync("INSERT INTO Items VALUES ('B|1', 30)");
+
+        // Page 1
+        var page1 = await new DapperKeysetBuilder<dynamic>(connection, CursorPaginationParameters.Parse("first=1", null))
+            .Select("*")
+            .From("Items")
+            .OrderBy("Code")
+            .WithCursorColumns(item => (string)item.Code)
+            .ExecuteAsync();
+
+        page1.Count.Should().Be(1);
+        string code0 = page1[0].Code;
+        code0.Should().Be("A|1");
+
+        // Page 2 using EndCursor
+        var page2 = await new DapperKeysetBuilder<dynamic>(connection, CursorPaginationParameters.Parse("first=1&after=" + page1.EndCursor, null))
+            .Select("*")
+            .From("Items")
+            .OrderBy("Code")
+            .WithCursorColumns(item => (string)item.Code)
+            .ExecuteAsync();
+
+        page2.Count.Should().Be(1);
+        string code1 = page2[0].Code;
+        code1.Should().Be("A|2");
+    }
+
+    [Fact]
+    public async Task BuildCursorString_SingleColumnNullProperty_EncodesEmptyString()
+    {
+        using var connection = await GetConnectionAsync();
+        var page = await new DapperKeysetBuilder<Product>(connection, CursorPaginationParameters.Parse("first=2", null))
+            .Select("*")
+            .From("Products")
+            .OrderBy("Name")
+            .WithCursorColumns(p => (string?)null)
+            .ExecuteAsync();
+
+        page.Count.Should().Be(2);
+        page.StartCursor.Should().NotBeNull();
     }
 }
 

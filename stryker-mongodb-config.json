@@ -2,7 +2,7 @@
   "stryker-config": {
     "project": "EricksonLopez.Pagination.MongoDB.csproj",
     "test-projects": [
-      "EricksonLopez.Pagination.MongoDB.Tests.csproj"
+      "tests/EricksonLopez.Pagination.MongoDB.Tests/EricksonLopez.Pagination.MongoDB.Tests.csproj"
     ],
     "mutate": [
       "**/*.cs",

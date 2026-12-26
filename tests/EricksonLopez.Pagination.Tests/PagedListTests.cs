@@ -257,6 +257,22 @@ public class PagedListTests
         pagedList.TotalPages.Value.Should().Be(922337203685477581L);
         pagedList.HasNextPage.Should().BeTrue();
     }
+
+    [Fact]
+    public void Constructor_WithoutTotalCountOrHasNextPageHint_DefaultsHasNextPageToFalse()
+    {
+        var pagedList = new PagedList<int>(new[] { 1, 2 }, totalCount: null, page: 1, pageSize: 10, hasNextPage: null);
+        pagedList.HasNextPage.Should().BeFalse();
+        pagedList.TotalCount.Should().BeNull();
+    }
+
+    [Fact]
+    public void BasePagedList_Map_WithNullSelector_ThrowsArgumentNullException()
+    {
+        var pagedList = PagedList<int>.WithoutCount(new[] { 1 }, PaginationParameters.Default, hasNextPage: false);
+        var act = () => pagedList.Map<string>(null!);
+        act.Should().Throw<System.ArgumentNullException>();
+    }
 }
 
 

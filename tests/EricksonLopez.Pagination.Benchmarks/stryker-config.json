@@ -1,24 +1,21 @@
 {
   "stryker-config": {
-    "coverage-analysis": "off",
+    "coverage-analysis": "perTest",
     "ignore-methods": [
       "*ConfigureAwait*"
     ],
     "reporters": [
       "html",
       "json",
+      "cleartext",
       "progress"
     ],
     "thresholds": {
+      "high": 100,
       "low": 98,
-      "break": 95,
-      "high": 100
+      "break": 95
     },
-    "ignore-mutations": [
-      "string",
-      "boolean"
-    ],
-    "project": "EricksonLopez.Pagination.Benchmarks",
+    "project": "EricksonLopez.Pagination.Benchmarks.csproj",
     "concurrency": 2
   }
 }

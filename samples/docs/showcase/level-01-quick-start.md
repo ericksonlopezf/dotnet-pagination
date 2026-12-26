@@ -57,7 +57,7 @@ app.MapGet("/api/products", async (
 
 ### Key API Elements
 - **`[AsParameters] PaginationParameters`**: Record struct automatically binding `page` (default: 1) and `pageSize` (default: 20) from query parameters via `IParsable<T>`.
-- **`.OrderBy(p => p.Id)`**: Mandatory deterministic sort. Roslyn analyzer `PAG001` emits a build warning/error if `ToPagedListAsync` is called without explicit sorting.
+- **`.OrderBy(p => p.Id)`**: Mandatory deterministic sort. Roslyn analyzer `PAG002` emits a compile-time warning (error under `TreatWarningsAsErrors`) if `ToPagedListAsync` is called without explicit sorting.
 - **`ToPagedListAsync(pagination, cancellationToken)`**: Asynchronous extension method on `IQueryable<T>` executing total count and paged item retrieval.
 - **`ToPagedResponse()`**: Serializes the result into a standardized response DTO with structured metadata (`Page`, `PageSize`, `TotalPages`, `TotalCount`, `HasNextPage`, `HasPreviousPage`).
 

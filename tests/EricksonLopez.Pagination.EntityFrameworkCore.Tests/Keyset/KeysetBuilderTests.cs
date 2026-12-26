@@ -65,17 +65,10 @@ public class KeysetBuilderTests
     }
 
     [Fact]
-    public async Task KeysetBuilder_WithLastAndFirst_TreatsAsForwardPagination()
+    public void KeysetBuilder_WithLastAndFirst_ThrowsArgumentException()
     {
-        var context = GetContext(5);
-        var parameters = new CursorPaginationParametersBuilder().WithFirst(2).WithLast(2).Build();
-        var builder = context.Entities.AsQueryable()
-            .Keyset(parameters)
-            .Ascending(e => e.Id);
-
-        var result = await builder.ToCursorPagedListAsync();
-        // Since both First and Last are specified, First takes precedence
-        result.Count.Should().Be(2);
+        Action act = () => new CursorPaginationParametersBuilder().WithFirst(2).WithLast(2).Build();
+        act.Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -126,8 +119,9 @@ public class KeysetBuilderTests
     public async Task ForwardPagination_WithAfterValue_SetsHasPreviousPageTrue()
     {
         var context = GetContext(5);
+        var fp = context.Entities.AsQueryable().Keyset(new CursorPaginationParameters()).Ascending(e => e.Id).GetKeysetSchemaFingerprint();
         // Pretend we are fetching First=2, but we also pass After cursor
-        var parameters = new CursorPaginationParametersBuilder().WithFirst(2).WithAfter(HmacCursorEncoder.DevelopmentDefault.Encode("4")).Build();
+        var parameters = new CursorPaginationParametersBuilder().WithFirst(2).WithAfter(HmacCursorEncoder.DevelopmentDefault.Encode($"M|v2|{fp}|4")).Build();
         var builder = context.Entities.AsQueryable()
             .Keyset(parameters)
             .Ascending(e => e.Id);
@@ -141,7 +135,8 @@ public class KeysetBuilderTests
     public async Task BackwardPagination_WithBeforeValue_SetsHasNextPageTrue()
     {
         var context = GetContext(5);
-        var parameters = new CursorPaginationParametersBuilder().WithLast(2).WithBefore(HmacCursorEncoder.DevelopmentDefault.Encode("1")).Build();
+        var fp = context.Entities.AsQueryable().Keyset(new CursorPaginationParameters()).Ascending(e => e.Id).GetKeysetSchemaFingerprint();
+        var parameters = new CursorPaginationParametersBuilder().WithLast(2).WithBefore(HmacCursorEncoder.DevelopmentDefault.Encode($"M|v2|{fp}|1")).Build();
         var builder = context.Entities.AsQueryable()
             .Keyset(parameters)
             .Ascending(e => e.Id);
@@ -155,8 +150,9 @@ public class KeysetBuilderTests
     public async Task InvalidCursorValue_ThrowsInvalidPaginationCursorException_WithSpecificMessage()
     {
         var context = GetContext(5);
-        // Valid cursor for Id (int), but we supply a string that cannot be parsed to int
-        var badCursor = HmacCursorEncoder.DevelopmentDefault.Encode("NotAnInt");
+        var fp = context.Entities.AsQueryable().Keyset(new CursorPaginationParameters()).Ascending(e => e.Id).GetKeysetSchemaFingerprint();
+        // Valid v2 cursor for Id (int), but we supply a string that cannot be parsed to int
+        var badCursor = HmacCursorEncoder.DevelopmentDefault.Encode($"M|v2|{fp}|NotAnInt");
         var parameters = new CursorPaginationParametersBuilder().WithFirst(2).WithAfter(badCursor).Build();
         var builder = context.Entities.AsQueryable()
             .Keyset(parameters)
@@ -183,7 +179,7 @@ public class KeysetBuilderTests
            .WithMessage("Keyset pagination on nullable property*is not supported*");
     }
 
-    // ----- Gap 3: GetKeysetSchemaFingerprint public API tests -----
+    // GetKeysetSchemaFingerprint public API tests
 
     [Fact]
     public void GetKeysetSchemaFingerprint_SameSchemaTwice_ReturnsSameValue()
@@ -293,6 +289,34 @@ public class KeysetBuilderTests
         list.Should().HaveCount(15);
         list[0].Id.Should().Be(1);
         list[^1].Id.Should().Be(15);
+    }
+
+    [Fact]
+    public async Task ToStreamingAsyncEnumerable_NoColumns_ThrowsInvalidOperationException()
+    {
+        var context = GetContext(1);
+        var builder = context.Entities.AsQueryable().Keyset(new CursorPaginationParameters { First = 10 });
+        var act = async () =>
+        {
+            await foreach (var item in builder.ToStreamingAsyncEnumerable()) { }
+        };
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("At least one column must be specified for keyset pagination.");
+    }
+
+    [Fact]
+    public async Task ToStreamingAsyncEnumerable_BackwardPagination_ThrowsInvalidOperationException()
+    {
+        var context = GetContext(1);
+        var builder = context.Entities.AsQueryable()
+            .Keyset(new CursorPaginationParameters { Last = 10 })
+            .Ascending(e => e.Id);
+        var act = async () =>
+        {
+            await foreach (var item in builder.ToStreamingAsyncEnumerable()) { }
+        };
+        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
+        ex.WithMessage("Streaming is not supported when paginating backwards.");
     }
 
     [Fact]

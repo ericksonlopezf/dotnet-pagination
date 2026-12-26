@@ -58,13 +58,14 @@ The `EricksonLopez.Pagination.Analyzers` package enforces pagination best practi
 
 | Diagnostic ID | Severity | Title | Cause & Fix |
 |---|---|---|---|
-| **`PAG001`** | Warning / Error | Missing Deterministic OrderBy | Calling `ToPagedListAsync` without preceding `.OrderBy()`. Add `.OrderBy(x => x.Id)`. |
-| **`PAG002`** | Warning | Insecure Base64 Cursor in Production | Explicit instantiation of `Base64CursorEncoder`. Replace with `HmacCursorEncoder`. |
-| **`PAG003`** | Error | Missing Unique Keyset Tie-Breaker | Keyset query without a strictly unique trailing column. Append `.Ascending(x => x.Id)` as the final column. |
-| **`PAG004`** | Warning | OrderBy Before Keyset Call | Manually calling `.OrderBy(...)` before `.Keyset(...)`. Remove the manual `OrderBy` and use `.Ascending()` / `.Descending()` on the keyset builder. |
-| **`PAG005`** | Info | Deep Offset Threshold Exceeded | Constant page number exceeds warning threshold. Migrate to keyset pagination. |
-| **`PAG006`** | Info | Recommend AOT Source Generators | Using reflection-based decoders in Native AOT projects. Add `[GenerateFilterProvider]`. |
-| **`PAG007`** | Warning | Unsafe Dynamic Column Sort | Dynamic sort expression targeting unvalidated property name. Pass `allowedProperties` allowlist. |
+| **`PAG001`** | Error | Unsupported Cursor Key Type | `SourceGenerators`: Key type lacks `IParsable` or `Parse`/`TryParse`. Register a decoder or implement `IParsable<T>`. |
+| **`PAG002`** | Warning | Missing Deterministic OrderBy | Calling `ToPagedListAsync` without preceding `.OrderBy()`. Add `.OrderBy(x => x.Id)`. |
+| **`PAG003`** | Warning | Unexpected OrderBy Before ToCursorPagedListAsync | Calling `.OrderBy()` before `ToCursorPagedListAsync`. Keyset manages its own sort order. |
+| **`PAG004`** | Warning | OrderBy Before Keyset Call | Manually calling `.OrderBy(...)` before `.Keyset(...)`. Remove manual `OrderBy` and use `.Ascending()` / `.Descending()`. |
+| **`PAG005`** | Info | Recommend AOT Source Generators | Using reflection-based decoders without `EricksonLopez.Pagination.SourceGenerators`. |
+| **`PAG006`** | Warning | Verify HMAC Encoder Configured | Reminder on `ToCursorPagedListAsync` to configure `HmacCursorEncoder` in `AddPagination()`. |
+| **`PAG007`** | Warning | Excessive Keyset Columns | Chaining more than 5 keyset columns. Keep `<= 5` columns with a unique tie-breaker. |
+| **`PAG008`** | Warning | Explicit Insecure Base64CursorEncoder | Direct instantiation/registration of `Base64CursorEncoder`. Use `HmacCursorEncoder`. |
 
 ---
 

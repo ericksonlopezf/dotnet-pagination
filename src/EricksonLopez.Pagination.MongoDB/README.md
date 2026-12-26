@@ -1,56 +1,56 @@
 # EricksonLopez.Pagination.MongoDB
 
-MongoDB Driver offset and cursor pagination extensions for the `EricksonLopez.Pagination` ecosystem.
+MongoDB C# Driver (`IMongoQueryable<T>`, `IFindFluent<T, P>`, and `ObjectId` keyset) offset, cursor, streaming, and filter extensions for `EricksonLopez.Pagination`, targeting `net10.0` (`IsAotCompatible=false` due to driver expression compilation).
 
-## Overview
-
-This package provides native, highly optimized pagination extension methods for `MongoDB.Driver`. It supports both `IMongoQueryable<T>` and `IFindFluent<T, P>` interfaces, allowing seamless integration whether you use LINQ or the MongoDB driver's builder API.
+> **Full Ecosystem Documentation:** [Repository README](https://github.com/ericksonlopezf/dotnet-pagination#readme) | [Official Docs](https://github.com/ericksonlopezf/dotnet-pagination/tree/main/docs) | [Web Portal](https://ericksonlopez.dev/pagination)
 
 ## Installation
 
-```xml
-<PackageReference Include="EricksonLopez.Pagination.MongoDB" Version="2.0.0" />
+```bash
+dotnet add package EricksonLopez.Pagination.MongoDB
 ```
 
-## Usage
+## Quick Start
 
-### Offset Pagination
+Use single-key or N-column `MongoKeysetBuilder<T>` cursor pagination over an `IMongoCollection<T>` with an explicit `ICursorEncoder`:
 
 ```csharp
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Pagination.Abstractions;
 using EricksonLopez.Pagination.MongoDB;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
-var parameters = new PaginationParameters { Page = 2, PageSize = 20 };
-var paged = await collection.AsQueryable()
-    .Where(u => u.IsActive)
-    .ToPagedListAsync(parameters);
+public sealed record UserDocument(ObjectId Id, string Email, bool IsActive);
+
+public static class MongoUserQueries
+{
+    public static Task<ICursorPagedList<UserDocument>> GetActiveUsersAsync(
+        IMongoCollection<UserDocument> users,
+        CursorPaginationParameters parameters,
+        ICursorEncoder encoder,
+        CancellationToken cancellationToken)
+    {
+        return users.AsQueryable()
+            .Where(static u => u.IsActive)
+            .Keyset(parameters, cursorEncoder: encoder)
+            .Ascending(static u => u.Id)
+            .ToCursorPagedListAsync(cancellationToken: cancellationToken);
+    }
+}
 ```
 
-### Cursor Pagination
+## Key Types & Capabilities
 
-```csharp
-using EricksonLopez.Pagination.MongoDB;
-
-var parameters = new CursorPaginationParameters { First = 20, After = "..." };
-var paged = await collection.AsQueryable()
-    .Where(u => u.IsActive)
-    .ToCursorPagedListAsync(parameters, u => u.Id);
-```
-
-### FindFluent Support
-
-```csharp
-var paged = await collection.Find(u => u.IsActive)
-    .ToCursorPagedListAsync(parameters, Builders<User>.Sort.Ascending(u => u.Id));
-```
-
-## Limitations
-
-> [!WARNING]
-> **Native AOT Compatibility**
-> 
-> The MongoDB driver's `IMongoQueryable` implementation relies on `Expression.Compile()`, which is incompatible with Native AOT. Therefore, this package cannot be fully AOT-compatible.
-
-> [!CAUTION]
-> **String Key Collation**
->
-> When using string keys for cursor pagination in MongoDB, ensure that the database collection collation matches the .NET string comparison behavior, otherwise you may experience missed or duplicated documents across pages.
+| Type / Extension | Responsibility | Native AOT |
+|---|---|:---:|
+| `MongoCursorPaginationExtensions` | `Keyset(...)` and `ToCursorPagedListAsync(...)` on MongoDB `IQueryable<T>` | ❌ |
+| `MongoKeysetBuilder<T>` | Fluent N-column keyset cursor builder for MongoDB LINQ queries | ❌ |
+| `MongoObjectIdPaginationExtensions` | `ObjectId` keyset pagination directly on `IMongoCollection<TDocument>` | ❌ |
+| `MongoOffsetPaginationExtensions` | Offset `ToPagedListAsync` and count-less `ToPagedListWithoutCountAsync` extensions | ❌ |
+| `FindFluentPaginationExtensions` | Pagination over MongoDB `IFindFluent<TDocument, TProjection>` builders | ❌ |
+| `MongoAsyncEnumerableExtensions` | `IAsyncEnumerable<T>` keyset streaming over MongoDB collections | ❌ |
+| `MongoQueryableFilterExtensions` | `FilterParameters` / `SortParameters` composition for MongoDB queries | ❌ |
+| `DefaultMongoCursorDecoderRegistry` | Default `ObjectId` / primitive cursor decoder registry for MongoDB | ❌ |

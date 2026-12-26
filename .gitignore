@@ -1,3 +1,4 @@
+# Copyright © Erickson Lopez. MIT License.
 # ==============================================================================
 # .NET Build Outputs & Artifacts
 # ==============================================================================
@@ -19,8 +20,8 @@ aot-output/
 *.pfx
 *.p12
 *.key
-!DummyDevelopmentKey.snk
-!public.snk
+!EricksonLopez.snk
+.agents/
 
 # ==============================================================================
 # NuGet Packages
@@ -78,12 +79,17 @@ temp-coverage*/
 *.coverage
 *.coveragexml
 *.cobertura.xml
+coverage.cobertura.xml
 *.opencover.xml
+*.lcov
+lcov.info
 
 # Mutation Testing (Stryker)
 [Ss]tryker[Oo]utput/
+**/[Ss]tryker[Oo]utput/
 stryker-tmp/
 .stryker-tmp/
+all-summaries/
 
 # Benchmarks
 BenchmarkDotNet.Artifacts/

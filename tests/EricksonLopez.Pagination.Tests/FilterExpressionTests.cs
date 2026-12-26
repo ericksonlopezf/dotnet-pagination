@@ -77,7 +77,7 @@ public class FilterExpressionTests
         var filterStr = string.Join(",", Enumerable.Range(1, 21).Select(i => $"Id={i}"));
         var filter = FilterParameters.From(filterStr);
         var act = () => FilterExpression.Build<TestUser>(filter, maxComplexity: 20);
-        // FIX-05: Changed from InvalidOperationException to ArgumentOutOfRangeException.
+        // Changed from InvalidOperationException to ArgumentOutOfRangeException.
         act.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*complexity*");
     }
 
@@ -87,7 +87,7 @@ public class FilterExpressionTests
         var filterStr = string.Join("|", Enumerable.Range(1, 21).Select(i => $"Id={i}"));
         var filter = FilterParameters.From(filterStr);
         var act = () => FilterExpression.Build<TestUser>(filter, maxComplexity: 20);
-        // FIX-05: Changed from InvalidOperationException to ArgumentOutOfRangeException.
+        // Changed from InvalidOperationException to ArgumentOutOfRangeException.
         act.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*complexity*");
     }
 
@@ -165,8 +165,8 @@ public class FilterExpressionTests
         // 128 characters total, split into segments <= 100 characters to avoid the segment length limit
         var longFieldName = new string('A', 50) + "." + new string('B', 50) + "." + new string('C', 26);
         var filter = FilterParameters.From($"{longFieldName}=1");
-        // It might throw ArgumentException because the property is not found, but it should NOT throw the 128-char limit exception.
-        var act = () => FilterExpression.Build<TestUser>(filter, unknownFieldBehavior: FilterUnknownFieldBehavior.ThrowException);
+        // Pass allowedProperties to bypass [Filterable] check on TestUser so member resolution runs without hitting 128-char limit.
+        var act = () => FilterExpression.Build<TestUser>(filter, unknownFieldBehavior: FilterUnknownFieldBehavior.ThrowException, allowedProperties: new[] { longFieldName });
         act.Should().Throw<ArgumentException>().WithMessage($"Property '{longFieldName}' not found*");
     }
 
@@ -226,7 +226,7 @@ public class FilterExpressionTests
 
         var act = () => FilterExpression.Build<TestUser>(filter, maxFilterValueLength: 3); // "John" is 4 chars
 
-        // FIX-05: Changed from InvalidOperationException to ArgumentOutOfRangeException.
+        // Changed from InvalidOperationException to ArgumentOutOfRangeException.
         act.Should().Throw<ArgumentOutOfRangeException>()
            .WithMessage("*The filter value length exceeds the maximum allowed length of 3 characters*");
     }
@@ -558,6 +558,20 @@ public class FilterExpressionTests
 
         Action act2 = () => EricksonLopez.Pagination.Internal.FilterPredicateBuilder.ClearCache(new[] { typeof(TestUser) });
         act2.Should().NotThrow();
+    }
+
+    [Fact]
+    public void Build_WithDisallowedPropertyAndIgnoreBehavior_SkipsDisallowedClause()
+    {
+        var filter = FilterParameters.From("Name=Alice,Id=5");
+        var expr = FilterExpression.Build<TestUser>(
+            filter,
+            allowedProperties: new[] { "Name" },
+            unknownFieldBehavior: FilterUnknownFieldBehavior.Ignore);
+        expr.Should().NotBeNull();
+        var compiled = expr!.Compile();
+        compiled(new TestUser { Name = "Alice", Id = 999 }).Should().BeTrue();
+        compiled(new TestUser { Name = "Bob", Id = 5 }).Should().BeFalse();
     }
 }
 

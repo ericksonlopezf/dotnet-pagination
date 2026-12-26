@@ -34,17 +34,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using NSubstitute;
 using StackExchange.Redis;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 11 — Comprehensive API Coverage Showcase.
-/// Demonstrates executable contracts and runtime verification for all 104 public APIs of the EricksonLopez.Pagination ecosystem.
-/// </summary>
 public static class Level11ComprehensiveApiCoverage
 {
     public static void MapLevel11Endpoints(this IEndpointRouteBuilder app)
@@ -177,26 +173,20 @@ public static class Level11ComprehensiveApiCoverage
         var encodedVal = encoder.Encode("42");
         var encodedText = encoder.Encode("ProductRef");
 
-        var parameters = new CursorPaginationParameters
-        {
-            After = encodedVal,
-            Before = encodedVal
-        };
+        var afterParams = new CursorPaginationParameters { After = encodedVal };
+        var beforeParams = new CursorPaginationParameters { Before = encodedVal };
 
-        _ = parameters.DecodeAfter<int>(encoder);
-        _ = parameters.DecodeBefore<int>(encoder);
-        _ = parameters.DecodeAfterString(encoder);
-        _ = parameters.DecodeBeforeString(encoder);
-        _ = parameters.TryDecodeAfter<int>(out _, encoder);
-        _ = parameters.TryDecodeBefore<int>(out _, encoder);
+        _ = afterParams.DecodeAfter<int>(encoder);
+        _ = beforeParams.DecodeBefore<int>(encoder);
+        _ = afterParams.DecodeAfterString(encoder);
+        _ = beforeParams.DecodeBeforeString(encoder);
+        _ = afterParams.TryDecodeAfter<int>(out _, encoder);
+        _ = beforeParams.TryDecodeBefore<int>(out _, encoder);
 
-        var refParams = new CursorPaginationParameters
-        {
-            After = encodedText,
-            Before = encodedText
-        };
-        _ = refParams.DecodeAfterReference<string>(encoder);
-        _ = refParams.DecodeBeforeReference<string>(encoder);
+        var refAfterParams = new CursorPaginationParameters { After = encodedText };
+        var refBeforeParams = new CursorPaginationParameters { Before = encodedText };
+        _ = refAfterParams.DecodeAfterReference<string>(encoder);
+        _ = refBeforeParams.DecodeBeforeReference<string>(encoder);
     }
 
     private static void VerifyPagedListFactories()
@@ -272,7 +262,7 @@ public static class Level11ComprehensiveApiCoverage
         var filter = new PaginationOperationFilter();
         var operation = new OpenApiOperation();
         var apiDescription = new Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription();
-        var context = new OperationFilterContext(apiDescription, null!, null!, null!);
+        var context = new OperationFilterContext(apiDescription, null!, null!, null!, null!);
         filter.Apply(operation, context);
     }
 
@@ -293,7 +283,9 @@ public static class Level11ComprehensiveApiCoverage
         if (partitionsLong.Count == 0) throw new InvalidOperationException("Failed to partition by long keyset.");
 
         // KeysetBuilder fluent methods
-        var keyset = db.Products.AsNoTracking().Keyset(new CursorPaginationParameters { First = 5 }).Ascending(p => p.Id);
+        var keyset = EricksonLopez.Pagination.EntityFrameworkCore.QueryableExtensions
+            .Keyset(db.Products.AsNoTracking(), new CursorPaginationParameters { First = 5 })
+            .Ascending(p => p.Id);
         var tenantKeyset = keyset.WithTenant("tenant_alpha");
         if (tenantKeyset is null) throw new InvalidOperationException("Tenant keyset builder is null.");
 

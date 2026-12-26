@@ -15,7 +15,6 @@ using Xunit;
 
 namespace EricksonLopez.Pagination.MongoDB.Tests;
 
-[Collection("MongoDB")]
 public class MongoQueryableExtensionsAdditionalTests
 {
     [Fact]
@@ -119,13 +118,13 @@ public class MongoQueryableExtensionsAdditionalTests
     }
 
     [Fact]
-    public void ApplySort_InvalidProperty_IgnoresIt()
+    public void ApplySort_InvalidProperty_ThrowsInvalidOperationException()
     {
         var users = new List<User> { new User { Id = 1, Name = "Alice" } };
         var query = new MockMongoQueryable<User>(users);
 
-        var sorted = query.ApplySort(new EricksonLopez.Pagination.Abstractions.SortParameters { Value = "InvalidProperty" });
-        sorted.Should().BeSameAs(query); // Should ignore invalid property
+        var act = () => query.ApplySort(new EricksonLopez.Pagination.Abstractions.SortParameters { Value = "InvalidProperty" });
+        act.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -236,15 +235,13 @@ public class MongoQueryableExtensionsAdditionalTests
     }
 
     [Fact]
-    public void ApplySort_InvalidProperty_All_UsesDefault_Ascending()
+    public void ApplySort_InvalidProperties_ThrowsInvalidOperationException()
     {
         var users = new List<User> { new User { Id = 2, Name = "Bob" }, new User { Id = 1, Name = "Alice" } };
         var query = new MockMongoQueryable<User>(users);
 
-        var sorted = query.ApplySort(new EricksonLopez.Pagination.Abstractions.SortParameters { Value = "Invalid1, Invalid2" }, EricksonLopez.Pagination.Abstractions.SortDirection.Ascending, e => e.Id);
-        var result = sorted.ToList();
-        result[0].Id.Should().Be(1);
-        result[1].Id.Should().Be(2);
+        var act = () => query.ApplySort(new EricksonLopez.Pagination.Abstractions.SortParameters { Value = "Invalid1, Invalid2" }, EricksonLopez.Pagination.Abstractions.SortDirection.Ascending, e => e.Id);
+        act.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -457,14 +454,14 @@ public class MongoQueryableExtensionsAdditionalTests
         pagedList.TotalCount.Should().Be(0);
     }
     [Fact]
-    public void ApplySort_TooLongProperty_IgnoresIt()
+    public void ApplySort_TooLongProperty_ThrowsInvalidOperationException()
     {
         var users = new List<User> { new User { Id = 1, Name = "Alice" } };
         var query = new MockMongoQueryable<User>(users);
 
         var longName = new string('A', 129);
-        var sorted = query.ApplySort(new EricksonLopez.Pagination.Abstractions.SortParameters { Value = longName });
-        sorted.Should().BeSameAs(query);
+        var act = () => query.ApplySort(new EricksonLopez.Pagination.Abstractions.SortParameters { Value = longName });
+        act.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -631,20 +628,18 @@ public class MongoQueryableExtensionsAdditionalTests
     }
 
     [Fact]
-    public void ApplySort_AllInvalidColumns_UsesDefaultSort_Descending()
+    public void ApplySort_NonExistentFieldWithDefaultSort_ThrowsInvalidOperationException()
     {
         var users = new List<User> { new User { Id = 1, Name = "Alice" }, new User { Id = 2, Name = "Bob" } };
         var query = new MockMongoQueryable<User>(users);
 
-        var sorted = query.ApplySort(
+        var act = () => query.ApplySort(
             new SortParameters { Value = "NonExistentField" },
             direction: EricksonLopez.Pagination.Abstractions.SortDirection.Descending,
             defaultSort: u => u.Id
         );
 
-        var result = sorted.ToList();
-        result[0].Id.Should().Be(2);
-        result[1].Id.Should().Be(1);
+        act.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -704,6 +699,95 @@ public class MongoQueryableExtensionsAdditionalTests
         result.Count.Should().Be(2);
         result.HasNextPage.Should().BeTrue();
         result.HasPreviousPage.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ToPagedAsyncEnumerable_WithNullMaxPageSize_StreamsAllRequestedItems()
+    {
+        var users = Enumerable.Range(1, 5).Select(i => new User { Id = i, Name = $"User {i}" }).ToList();
+        var query = new MockMongoQueryable<User>(users);
+
+        var items = new List<User>();
+        await foreach (var u in query.ToPagedAsyncEnumerable(PaginationParameters.Create(1, 3), maxPageSize: null))
+        {
+            items.Add(u);
+        }
+
+        items.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_WhenProviderIsNull_ThrowsInvalidOperationExceptionWithUnknownProvider()
+    {
+        var nullProviderQueryable = NSubstitute.Substitute.For<IQueryable<User>>();
+        nullProviderQueryable.Provider.Returns((IQueryProvider)null!);
+
+        Func<Task> act = () => nullProviderQueryable.ToCursorPagedListAsync(
+            u => u.Id,
+            new CursorPaginationParameters { First = 5 });
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*'unknown'*");
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_Projected_WhenFirstOrLastKeyIsNull_ThrowsInvalidOperationException()
+    {
+        var usersFirstNull = new List<User>
+        {
+            new User { Id = 1, Name = null! },
+            new User { Id = 2, Name = "B" }
+        };
+        var queryFirstNull = new MockMongoQueryable<User>(usersFirstNull);
+
+        Func<Task> actFirst = () => queryFirstNull.ToCursorPagedListAsync(
+            u => u.Name,
+            u => u.Id,
+            new CursorPaginationParameters { First = 5 },
+            direction: EricksonLopez.Pagination.Abstractions.SortDirection.Ascending);
+
+        await actFirst.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Cursor key cannot be null*");
+
+        Func<Task> actLast = () => queryFirstNull.ToCursorPagedListAsync(
+            u => u.Name,
+            u => u.Id,
+            new CursorPaginationParameters { First = 5 },
+            direction: EricksonLopez.Pagination.Abstractions.SortDirection.Descending);
+
+        await actLast.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Cursor key cannot be null*");
+    }
+
+    [Fact]
+    public async Task ToCursorPagedListAsync_Projected_WithInnerLambdaParameter_PreservesInnerParameter()
+    {
+        var users = new List<User>
+        {
+            new User { Id = 1, Name = "User 1" },
+            new User { Id = 2, Name = "Other" }
+        };
+        var query = new MockMongoQueryable<User>(users);
+
+        var result = await query.ToCursorPagedListAsync(
+            u => u.Id,
+            u => new { u.Id, HasU = u.Name.Any(ch => ch == 'U') },
+            new CursorPaginationParameters { First = 5 });
+
+        result.Count.Should().Be(2);
+        result[0].HasU.Should().BeTrue();
+        result[1].HasU.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ApplySort_WithUnrecognizedDirectionSuffix_ThrowsArgumentException()
+    {
+        var users = new List<User> { new User { Id = 1, Name = "User 1" } };
+        var query = new MockMongoQueryable<User>(users);
+
+        var act = () => query.ApplySort(SortParameters.From("Name invalid_dir"));
+
+        act.Should().Throw<ArgumentException>();
     }
 }
 

@@ -15,18 +15,13 @@ using Microsoft.AspNetCore.Routing;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 4 — Advanced Integration.
-/// Demonstrates: CQRS with MediatR, ToPagedResponse with HttpRequest (HATEOAS),
-/// AddPaginationValidation (endpoint filter), and server-side SQL projection with selector.
-/// </summary>
 public static class Level4AdvancedIntegration
 {
     public static void MapLevel4Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level4").WithTags("Level 4 - Advanced Integration");
 
-        // ─── 4a. CQRS with MediatR ───────────────────────────────────────────
+        // 4a. CQRS with MediatR
         group.MapGet("/products/cqrs", async (
             [AsParameters] PaginationParameters pagination,
             string? searchTerm,
@@ -41,7 +36,7 @@ public static class Level4AdvancedIntegration
         })
         .WithSummary("Pagination with CQRS and MediatR: API delegates to Application layer handler");
 
-        // ─── 4b. ToPagedResponse with HttpRequest (generates HATEOAS links) ──
+        // 4b. ToPagedResponse with HttpRequest (generates HATEOAS links)
         group.MapGet("/products/hateoas", async (
             [AsParameters] PaginationParameters pagination,
             HttpRequest request,
@@ -58,7 +53,7 @@ public static class Level4AdvancedIntegration
         })
         .WithSummary("ToPagedResponse(HttpRequest): generates nextPageUrl/previousPageUrl with relative HATEOAS links");
 
-        // ─── 4c. AddPaginationValidation: endpoint filter for MaxPageSize ────
+        // 4c. AddPaginationValidation: endpoint filter for MaxPageSize
         group.MapGet("/products/validated", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,
@@ -76,7 +71,7 @@ public static class Level4AdvancedIntegration
         .AddPaginationValidation()
         .WithSummary("AddPaginationValidation(): validates PageSize against configured MaxPageSize (returns 400 on breach)");
 
-        // ─── 4d. Server-side projection with SQL selector ────────────────────
+        // 4d. Server-side projection with SQL selector
         group.MapGet("/products/projected", async (
             [AsParameters] PaginationParameters pagination,
             ApplicationDbContext db,

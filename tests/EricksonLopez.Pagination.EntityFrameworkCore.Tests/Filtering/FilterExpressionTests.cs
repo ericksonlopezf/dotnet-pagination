@@ -205,7 +205,7 @@ public class FilterExpressionTests
         var filterString = string.Join(",", clauses);
         var parameters = FilterParameters.From(filterString);
         Action act = () => FilterExpression.Build<TestEntity>(parameters);
-        // FIX-05: Changed from InvalidOperationException to ArgumentOutOfRangeException
+        // Changed from InvalidOperationException to ArgumentOutOfRangeException
         // so that standard middleware can catch it as an ArgumentException subclass.
         act.Should().Throw<ArgumentOutOfRangeException>()
            .WithMessage("*maximum allowed complexity*");

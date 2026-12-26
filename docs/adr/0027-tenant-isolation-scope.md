@@ -1,7 +1,7 @@
 # ADR-0027 — Tenant Isolation Responsibility Boundary
 
 ## Status
-Accepted — August 2026
+**Superseded (v3.0.0)** — While data-access tenant filtering (`WHERE TenantId = @tenantId`) remains mandatory, `HmacCursorEncoder` (`tenantContextProvider` / binary v3 tenant binding) and `KeysetBuilder.WithTenant(...)` (FNV-1a tenant-scoped fingerprints + unconditional rejection of legacy unversioned cursors) now enforce cryptographic defense-in-depth against cross-tenant cursor replay. *(Original August 2026 scope note preserved below.)*
 
 ## Date
 2026-09-04

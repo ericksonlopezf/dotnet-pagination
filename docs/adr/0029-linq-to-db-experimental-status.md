@@ -3,7 +3,7 @@
 Date: 2026-08-14
 
 ## Status
-Accepted
+**Graduated / Production-Ready (v2.0.0 / v3.0.0)** — `EricksonLopez.Pagination.LinqToDB` completed P3-F006 and P4-F001 hardening, pure `.NET 10 LTS` (`net10.0`) verification in v3.0.0, active Stryker mutation testing (`stryker-linqtodb-config.json`), and NuGet packaging. *(Original August 2026 Experimental classification preserved below for historical traceability.)*
 
 ## Date
 2026-08-14

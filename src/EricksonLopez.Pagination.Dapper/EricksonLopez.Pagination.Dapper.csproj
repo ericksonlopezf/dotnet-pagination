@@ -1,9 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
-    <LangVersion>latest</LangVersion>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
     <Nullable>enable</Nullable>
+    <!-- EX-AOT-PARTIAL: Dapper uses runtime IL generation and reflection-based materialization; Native AOT is not supported upstream. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     
     <!-- NuGet Packaging Properties -->
     <IsPackable>true</IsPackable>
@@ -13,7 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Dapper.StrongName" />
+    <PackageReference Include="Dapper" />
   </ItemGroup>
 
   <ItemGroup>

@@ -18,6 +18,9 @@
     <Project Path="src/EricksonLopez.Pagination.Relay/EricksonLopez.Pagination.Relay.csproj" />
     <Project Path="src/EricksonLopez.Pagination.SourceGenerators/EricksonLopez.Pagination.SourceGenerators.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/EricksonLopez.Pagination.Showcase/EricksonLopez.Pagination.Showcase.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/EricksonLopez.Pagination.Abstractions.Tests/EricksonLopez.Pagination.Abstractions.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Pagination.Tests/EricksonLopez.Pagination.Tests.csproj" />
@@ -39,5 +42,7 @@
     <Project Path="tests/EricksonLopez.Pagination.Relay.Tests/EricksonLopez.Pagination.Relay.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Pagination.Result.Tests/EricksonLopez.Pagination.Result.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Pagination.SourceGenerators.Tests/EricksonLopez.Pagination.SourceGenerators.Tests.csproj" />
+    <Project Path="tests/EricksonLopez.Pagination.E2E.Tests/EricksonLopez.Pagination.E2E.Tests.csproj" />
+    <Project Path="tests/EricksonLopez.Pagination.Fuzzing/EricksonLopez.Pagination.Fuzzing.csproj" />
   </Folder>
 </Solution>

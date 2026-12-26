@@ -15,10 +15,6 @@ using Testcontainers.PostgreSql;
 
 namespace EricksonLopez.Pagination.Benchmarks;
 
-/// <summary>
-/// Benchmark comparing EricksonLopez Keyset pagination against a Raw SQL ADO.NET baseline
-/// to isolate SQL execution latency from LINQ translation and cursor encoding overhead.
-/// </summary>
 [MemoryDiagnoser]
 public class KeysetVsRawSqlBenchmark
 {
@@ -64,7 +60,12 @@ public class KeysetVsRawSqlBenchmark
         _dbContext.SaveChanges();
 
         _referenceId = OffsetIndex;
-        _encodedCursor = _encoder.Encode(_referenceId.ToString()) ?? string.Empty;
+        var fp = _dbContext.Users
+            .AsNoTracking()
+            .Keyset(new CursorPaginationParameters { First = PageSize })
+            .Ascending(u => u.Id)
+            .GetKeysetSchemaFingerprint();
+        _encodedCursor = _encoder.Encode($"M|v2|{fp}|{_referenceId}") ?? string.Empty;
         _keysetParams = new CursorPaginationParameters
         {
             First = PageSize,

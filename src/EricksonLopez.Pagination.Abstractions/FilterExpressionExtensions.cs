@@ -18,13 +18,13 @@ public static class FilterExpressionExtensions
     /// <param name="first">The first predicate expression.</param>
     /// <param name="second">The second predicate expression to combine.</param>
     /// <returns>A new lambda expression representing the logical conjunction of both predicates.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="first"/> or <paramref name="second"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="first"/> or <paramref name="second"/> is <see langword="null"/>.</exception>
     public static Expression<Func<T, bool>> And<T>(
         this Expression<Func<T, bool>> first,
         Expression<Func<T, bool>> second)
     {
-        if (first == null) throw new ArgumentNullException(nameof(first));
-        if (second == null) throw new ArgumentNullException(nameof(second));
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
 
         return Combine(first, second, Expression.AndAlso);
     }
@@ -36,13 +36,13 @@ public static class FilterExpressionExtensions
     /// <param name="first">The first predicate expression.</param>
     /// <param name="second">The second predicate expression to combine.</param>
     /// <returns>A new lambda expression representing the logical disjunction of both predicates.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="first"/> or <paramref name="second"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="first"/> or <paramref name="second"/> is <see langword="null"/>.</exception>
     public static Expression<Func<T, bool>> Or<T>(
         this Expression<Func<T, bool>> first,
         Expression<Func<T, bool>> second)
     {
-        if (first == null) throw new ArgumentNullException(nameof(first));
-        if (second == null) throw new ArgumentNullException(nameof(second));
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
 
         return Combine(first, second, Expression.OrElse);
     }
@@ -53,11 +53,11 @@ public static class FilterExpressionExtensions
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <param name="expression">The predicate expression to negate.</param>
     /// <returns>A new lambda expression representing the logical negation of the specified predicate.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="expression"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="expression"/> is <see langword="null"/>.</exception>
     public static Expression<Func<T, bool>> Not<T>(
         this Expression<Func<T, bool>> expression)
     {
-        if (expression == null) throw new ArgumentNullException(nameof(expression));
+        ArgumentNullException.ThrowIfNull(expression);
 
         var parameter = expression.Parameters[0];
         var body = Expression.Not(expression.Body);
@@ -69,9 +69,7 @@ public static class FilterExpressionExtensions
         Expression<Func<T, bool>> second,
         Func<Expression, Expression, BinaryExpression> merge)
     {
-        // Stryker disable String
         var parameter = Expression.Parameter(typeof(T), "x");
-        // Stryker restore String
 
         var leftVisitor = new ReplaceParameterVisitor(first.Parameters[0], parameter);
         var left = leftVisitor.Visit(first.Body);

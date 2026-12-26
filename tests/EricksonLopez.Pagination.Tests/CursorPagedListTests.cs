@@ -10,7 +10,7 @@ namespace EricksonLopez.Pagination.Tests;
 
 public class CursorPagedListTests
 {
-    // ─── Constructor ──────────────────────────────────────────────────────────
+    // Constructor
 
     [Fact]
     public void Constructor_StoresAlreadyEncodedCursors_Verbatim()
@@ -31,7 +31,7 @@ public class CursorPagedListTests
         pagedList.EndCursor.Should().BeNull();
     }
 
-    // ─── Empty ────────────────────────────────────────────────────────────────
+    // Empty
 
     [Fact]
     public void Empty_ReturnsEmptyCursorPagedList()
@@ -45,7 +45,7 @@ public class CursorPagedListTests
         pagedList.HasPreviousPage.Should().BeFalse();
     }
 
-    // ─── Create factory ───────────────────────────────────────────────────────
+    // Create factory
 
     [Fact]
     public void Create_NullItems_ThrowsArgumentNullException()
@@ -68,7 +68,7 @@ public class CursorPagedListTests
         pagedList.HasNextPage.Should().BeFalse();
     }
 
-    // ─── Indexer & Enumerator ─────────────────────────────────────────────────
+    // Indexer & Enumerator
 
     [Fact]
     public void Indexer_ReturnsCorrectItem()
@@ -96,7 +96,7 @@ public class CursorPagedListTests
         nonGenericEnumerator.Current.Should().Be("A");
     }
 
-    // ─── Map ──────────────────────────────────────────────────────────────────
+    // Map
 
     [Fact]
     public void Map_ProjectsItemsCorrectly()
@@ -161,7 +161,7 @@ public class CursorPagedListTests
         mapped.EndCursor.Should().BeNull();
     }
 
-    // ─── Equals & GetHashCode ──────────────────────────────────────────────────
+    // Equals & GetHashCode
 
 
     [Fact]

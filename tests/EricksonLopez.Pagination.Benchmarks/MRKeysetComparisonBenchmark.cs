@@ -62,7 +62,7 @@ public class MRKeysetComparisonBenchmark
         _dbContext.Users.AddRange(users);
         _dbContext.SaveChanges();
 
-        // We need the exact reference point for the cursor. 
+        // We need the exact reference point for the cursor.
         // We are ordering by Age ASC, Id ASC.
         var referenceUser = _dbContext.Users
             .OrderBy(u => u.Age)
@@ -73,7 +73,13 @@ public class MRKeysetComparisonBenchmark
 
         // EricksonLopez requires an opaque cursor string for standard parsing,
         // but we can generate it easily:
-        var rawCursor = $"{referenceUser.Age}|{referenceUser.Id}";
+        var fp = _dbContext.Users
+            .AsNoTracking()
+            .Keyset(new CursorPaginationParameters { First = PageSize })
+            .Ascending(u => u.Age)
+            .Ascending(u => u.Id)
+            .GetKeysetSchemaFingerprint();
+        var rawCursor = $"M|v2|{fp}|{referenceUser.Age}|{referenceUser.Id}";
         _elParams = new CursorPaginationParameters
         {
             First = PageSize,

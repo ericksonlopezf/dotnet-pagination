@@ -48,7 +48,7 @@ Primary extension methods extending `IQueryable<T>`.
 
 ### Methods
 
-#### `Keyset<T>(this IQueryable<T> source, CursorPaginationParameters parameters, int defaultPageSize = 10, ICursorEncoder? cursorEncoder = null, bool acceptLegacyCursors = true)`
+#### `Keyset<T>(this IQueryable<T> source, CursorPaginationParameters parameters, int defaultPageSize = 10, ICursorEncoder? cursorEncoder = null, bool acceptLegacyCursors = false)`
 Initializes a `KeysetBuilder<T>` for multi-column cursor pagination.
 - **Return:** `KeysetBuilder<T>`
 
@@ -100,7 +100,7 @@ public static Task<IReadOnlyList<KeysetPartition<TKey>>> SplitKeysetPartitionsAs
 ## Database-Specific Optimizations
 
 ### `PostgreSqlPaginationExtensions`
-- **`CountApproximatePostgreSqlAsync<T>`**: Instantaneous $O(1)$ table count estimate using PostgreSQL `pg_class.reltuples`.
+- **`GetApproximateCountAsync(this DbContext, string tableName, string schemaName = "public", CancellationToken)`**: Instantaneous $O(1)$ table count estimate using PostgreSQL `pg_class.reltuples`.
 
 ### `OraclePaginationExtensions`
 - Oracle SQL dialect query generation (`OFFSET...FETCH` vs `ROWNUM`).

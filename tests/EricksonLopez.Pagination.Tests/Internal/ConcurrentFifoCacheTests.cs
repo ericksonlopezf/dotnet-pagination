@@ -138,7 +138,7 @@ public class ConcurrentFifoCacheTests
         // Add first item, stored in bucket 1
         cache.GetOrAdd(1, _ => "One");
 
-        // Add second item. 
+        // Add second item.
         // Hash is 1. TryAdd checks bucket 1, finds key 1. Calls Equals(1, 2). Returns true. TryAdd fails.
         // TryGetValue computes Hash 1. Checks bucket 1, finds key 1. Calls Equals(1, 2). Returns false. TryGetValue fails.
         // Falls back to factory!
@@ -152,7 +152,7 @@ public class ConcurrentFifoCacheTests
     {
         public bool Equals(int x, int y)
         {
-            // Always pretend it exists for TryAdd (causes TryAdd to fail), 
+            // Always pretend it exists for TryAdd (causes TryAdd to fail),
             // but return false for TryGetValue (causes TryGetValue to fail)
             // By doing this based on the stack trace or simply alternating we can force behavior.
             // Actually, we can just alternate:
@@ -166,7 +166,7 @@ public class ConcurrentFifoCacheTests
             // Retry 2 TryAdd: true (fails)
             // Retry 2 TryGetValue: false
 
-            // Wait, if it always returns true for TryAdd, it will fail TryAdd. 
+            // Wait, if it always returns true for TryAdd, it will fail TryAdd.
             // We need to differentiate TryAdd from TryGetValue.
             // TryGetValue calls Equals when walking the bucket. TryAdd calls Equals when checking for duplicates.
             // Let's use a call counter.
@@ -219,18 +219,106 @@ public class ConcurrentFifoCacheTests
         result.Should().Be("One");
     }
 
+    private sealed class RetryEvictionComparer : IEqualityComparer<int>
+    {
+        private int _callCount;
+        public int GetHashCode(int obj) => 1;
+        public bool Equals(int x, int y)
+        {
+            if ((x == 2 || y == 2) && _callCount < 3)
+            {
+                _callCount++;
+                if (_callCount == 1) return false; // outer TryGetValue miss
+                if (_callCount == 2) return true;  // outer TryAdd fails
+                return false;                      // HandleRaceCondition TryGetValue miss -> retry 0 TryAdd succeeds
+            }
+
+            return x == y;
+        }
+    }
+
     [Fact]
     public void GetOrAdd_EvictsInsideRetryLoop()
     {
-        var comparer = new RaceConditionComparer(); // succeeds TryAdd on Retry 0
-        var cache = new ConcurrentFifoCache<int, string>(1, comparer);
+        // Capacity 2: adding 2nd item in retry loop must NOT evict item 1 (kills L123 >= / <)
+        var cache2 = new ConcurrentFifoCache<int, string>(2, new RetryEvictionComparer());
+        cache2.GetOrAdd(1, _ => "One").Should().Be("One");
+        cache2.GetOrAdd(2, _ => "TwoFallback").Should().Be("TwoFallback");
+        cache2.GetOrAdd(1, _ => "Miss1").Should().Be("One");
+        cache2.GetOrAdd(2, _ => "Miss2").Should().Be("TwoFallback");
 
-        cache.GetOrAdd(1, _ => "One");
-        // Capacity is 1, so count will be 1. 
-        // Adding 2 will succeed in Retry 0, so count becomes 2, which triggers eviction inside the retry loop!
-        var result = cache.GetOrAdd(2, _ => "TwoFallback");
+        // Capacity 1: adding 2 in retry loop evicts 1 immediately (kills L123 < _maxCapacity)
+        var cache1b = new ConcurrentFifoCache<int, string>(1, new RetryEvictionComparer());
+        cache1b.GetOrAdd(1, _ => "One").Should().Be("One");
+        cache1b.GetOrAdd(2, _ => "TwoFallback").Should().Be("TwoFallback");
+        cache1b.GetOrAdd(1, _ => "Evicted1Immediate").Should().Be("Evicted1Immediate");
 
-        result.Should().Be("TwoFallback");
+        // Capacity 1: adding 2 in retry loop evicts 1, enqueues 2, increments and decrements _count (kills L120, L121, L126)
+        var cache1 = new ConcurrentFifoCache<int, string>(1, new RetryEvictionComparer());
+        cache1.GetOrAdd(1, _ => "One").Should().Be("One");
+        cache1.GetOrAdd(2, _ => "TwoFallback").Should().Be("TwoFallback");
+        cache1.GetOrAdd(2, _ => "Miss2").Should().Be("TwoFallback");
+        cache1.GetOrAdd(3, _ => "Three").Should().Be("Three");
+        cache1.GetOrAdd(3, _ => "Miss3").Should().Be("Three");
+        cache1.GetOrAdd(2, _ => "Evicted2").Should().Be("Evicted2");
+        cache1.GetOrAdd(1, _ => "Evicted1").Should().Be("Evicted1");
+    }
+
+    private sealed class FirstRaceTryGetValueHitComparer : IEqualityComparer<int>
+    {
+        private int _callCount;
+        public int GetHashCode(int obj) => 1;
+        public bool Equals(int x, int y)
+        {
+            _callCount++;
+            if (_callCount == 1) return false; // outer TryGetValue miss
+            if (_callCount == 2) return true;  // outer TryAdd fails
+            if (_callCount == 3) return true;  // HandleRaceCondition initial TryGetValue hits!
+            return x == y;
+        }
+    }
+
+    [Fact]
+    public void GetOrAdd_WhenFirstTryGetValueInHandleRaceConditionHits_ReturnsExistingEntry()
+    {
+        var cache = new ConcurrentFifoCache<int, string>(10, new FirstRaceTryGetValueHitComparer());
+        cache.GetOrAdd(1, _ => "One").Should().Be("One");
+
+        bool invokedFallback = false;
+        var result = cache.GetOrAdd(2, _ =>
+        {
+            invokedFallback = true;
+            return "Two";
+        });
+
+        result.Should().Be("One");
+        invokedFallback.Should().BeFalse();
+    }
+
+    private sealed class ThreeRetriesThenNormalComparer : IEqualityComparer<int>
+    {
+        private int _callCount;
+        public int GetHashCode(int obj) => 1;
+        public bool Equals(int x, int y)
+        {
+            _callCount++;
+            if (_callCount <= 9)
+            {
+                return _callCount % 2 == 0; // 1:F, 2:T, 3:F, 4:T, 5:F, 6:T, 7:F, 8:T, 9:F
+            }
+
+            return x == y;
+        }
+    }
+
+    [Fact]
+    public void GetOrAdd_ExhaustsExactlyThreeRetries_WithoutCachingOnFourth()
+    {
+        var cache = new ConcurrentFifoCache<int, string>(10, new ThreeRetriesThenNormalComparer());
+        cache.GetOrAdd(1, _ => "One").Should().Be("One");
+
+        cache.GetOrAdd(2, _ => "Fallback").Should().Be("Fallback");
+        cache.GetOrAdd(2, _ => "Fresh").Should().Be("Fresh");
     }
 }
 

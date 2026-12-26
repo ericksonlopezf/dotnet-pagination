@@ -6,7 +6,7 @@ using EricksonLopez.Pagination.Abstractions;
 
 namespace EricksonLopez.Pagination;
 
-internal sealed class MappedPagedList<TSource, TResult> : IPagedList<TResult>
+internal class MappedPagedList<TSource, TResult> : IPagedList<TResult>
 {
     private readonly IPagedList<TSource> _source;
     private readonly Func<TSource, TResult> _selector;
@@ -27,7 +27,7 @@ internal sealed class MappedPagedList<TSource, TResult> : IPagedList<TResult>
 
     /// <summary>
     /// Gets the element at the specified index.
-    /// Warning: Each index access re-evaluates the selector. For eager mapping, call ToList().
+    /// Warning: Each index access re-evaluates the selector. For eager mapping, use <c>Map</c>.
     /// </summary>
     public TResult this[int index] => _selector(_source[index]);
 

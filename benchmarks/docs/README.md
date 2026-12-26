@@ -19,9 +19,8 @@ To compare the performance, memory footprint, and scalability of different pagin
 - **Sieve**
 - **Ardalis.Specification**
 - **ReFilter**
-- **MR.EntityFrameworkCore.KeysetPagination** (Architecture placeholder)
+- **MR.EntityFrameworkCore.KeysetPagination** (Keyset comparison)
 - **OData** (Architecture placeholder - skipped in raw IQueryable benchmarks)
-- **AutoQueryable** (Architecture placeholder - skipped in raw IQueryable benchmarks)
 
 ## Quick Start
 
@@ -34,7 +33,7 @@ docker-compose up -d
 This will automatically create the databases, seed them with 1,000,000 realistic `Product` records each using `Bogus` and high-performance EF Core Batching, validate that all libraries return equivalent data across all engines, and then execute BenchmarkDotNet.
 ```bash
 cd src/EricksonLopez.Pagination.Benchmarks.Runner
-dotnet run -c Release
+dotnet run -c Release -p:Configuration=Release -- --engines PostgreSQL --job short --inProcess
 ```
 
 ### 3. View Results

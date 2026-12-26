@@ -13,7 +13,6 @@ namespace EricksonLopez.Pagination;
 /// </summary>
 /// <typeparam name="T">The type of elements contained in the page.</typeparam>
 public class PagedList<T> : IPagedList<T>
-#pragma warning restore S4035
 {
     private readonly IReadOnlyList<T> _items;
     private readonly bool? _hasPreviousPage;
@@ -108,7 +107,6 @@ public class PagedList<T> : IPagedList<T>
 
 
 
-    // ─── Factory methods ──────────────────────────────────────────────────────
 
     /// <summary>
     /// Creates a new <see cref="CountedPagedList{T}"/> with the specified items, pagination parameters, and known total count.
@@ -117,15 +115,14 @@ public class PagedList<T> : IPagedList<T>
     /// <param name="parameters">The pagination parameters used to request the page.</param>
     /// <param name="totalCount">The total number of items across all pages.</param>
     /// <returns>A new <see cref="CountedPagedList{T}"/> containing the specified elements and total count metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
     [Pure]
     public static CountedPagedList<T> WithCount(
         IReadOnlyList<T> items,
         PaginationParameters parameters,
         long totalCount)
     {
-        // Stryker disable all
-        if (items is null) throw new ArgumentNullException(nameof(items));
+        ArgumentNullException.ThrowIfNull(items);
 
         return new CountedPagedList<T>(items, totalCount, parameters.Page, parameters.PageSize);
     }
@@ -138,7 +135,7 @@ public class PagedList<T> : IPagedList<T>
     /// <param name="hasNextPage"><see langword="true"/> if a subsequent page exists; otherwise, <see langword="false"/>.</param>
     /// <param name="hasPreviousPage"><see langword="true"/> if a preceding page exists; otherwise, <see langword="false"/>.</param>
     /// <returns>A new <see cref="PagedList{T}"/> containing the specified elements and pagination metadata.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
     [Pure]
     public static PagedList<T> WithoutCount(
         IReadOnlyList<T> items,
@@ -146,8 +143,7 @@ public class PagedList<T> : IPagedList<T>
         bool hasNextPage,
         bool? hasPreviousPage = null)
     {
-        // Stryker disable all
-        if (items is null) throw new ArgumentNullException(nameof(items));
+        ArgumentNullException.ThrowIfNull(items);
 
         return new PagedList<T>(items, null, parameters.Page, parameters.PageSize, hasNextPage, hasPreviousPage);
     }
@@ -170,11 +166,10 @@ public class PagedList<T> : IPagedList<T>
     /// <typeparam name="TResult">The type of elements contained in the projected page.</typeparam>
     /// <param name="selector">A transform function to apply to each element.</param>
     /// <returns>A new <see cref="PagedList{TResult}"/> containing the projected elements.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
     public PagedList<TResult> Map<TResult>(Func<T, TResult> selector)
     {
-        // Stryker disable all
-        if (selector is null) throw new ArgumentNullException(nameof(selector));
+        ArgumentNullException.ThrowIfNull(selector);
 
         var mapped = new TResult[_items.Count];
         for (int i = 0; i < _items.Count; i++)
@@ -182,9 +177,13 @@ public class PagedList<T> : IPagedList<T>
             mapped[i] = selector(_items[i]);
         }
 
-        return new PagedList<TResult>(mapped, TotalCount, Page, PageSize, HasNextPage, _hasPreviousPage);
+        if (TotalCount.HasValue)
+        {
+            return new CountedPagedList<TResult>(mapped, TotalCount.Value, Page, PageSize);
+        }
+
+        return new PagedList<TResult>(mapped, null, Page, PageSize, HasNextPage, _hasPreviousPage);
     }
-    // Stryker restore all
 
     private static long? CalculateTotalPages(long? totalCount, int pageSize)
     {

@@ -1,4 +1,4 @@
-# Enterprise-grade Pagination in .NET: Moving beyond OFFSET
+# Keyset Pagination in .NET: Moving beyond OFFSET
 
 If you're building APIs in .NET, chances are you've written a pagination endpoint using `Skip()` and `Take()`. It's the standard approach, taught in every Entity Framework Core tutorial. 
 
@@ -69,7 +69,7 @@ Because it's traditionally hard to implement.
 
 ## Enter EricksonLopez.Pagination
 
-We built `EricksonLopez.Pagination` to solve exactly this problem. It brings enterprise-grade, secure Keyset pagination to .NET without the boilerplate.
+We built `EricksonLopez.Pagination` to solve this problem with deterministic, HMAC-authenticated Keyset pagination for .NET without boilerplate.
 
 ### 1. Zero-Boilerplate Keyset
 
@@ -106,7 +106,7 @@ If a client attempts to modify the cursor string, the signature validation fails
 
 ### 3. Built for Modern .NET (Native AOT)
 
-Performance is the whole point of this library. We didn't stop at the database layer. The library includes a **Roslyn Source Generator** that emits AOT-compatible cursor decoders at compile-time. There is zero runtime reflection used in the keyset parsing pipeline, making it fully compatible with .NET 8/9/10 Native AOT deployments.
+Performance is the whole point of this library. We didn't stop at the database layer. The library includes a **Roslyn Source Generator** that emits AOT-compatible cursor decoders at compile-time. There is zero runtime reflection used in the keyset parsing pipeline, making it fully compatible with .NET 10 Native AOT deployments.
 
 ## Summary
 

@@ -10,19 +10,13 @@ using Microsoft.AspNetCore.Routing;
 
 namespace DemoApp.Api.Levels;
 
-/// <summary>
-/// Level 0 — Conceptual.
-/// What is EricksonLopez.Pagination? What problem does it solve?
-/// When to use Offset vs Keyset? What are their benefits and limitations?
-/// This level does not execute live database queries — it answers conceptual architectural questions via API.
-/// </summary>
 public static class Level0Conceptual
 {
     public static void MapLevel0Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/level0").WithTags("Level 0 - Conceptual");
 
-        // ─── 0a. What is the library? ───────────────────────────────────────
+        // 0a. What is the library?
         group.MapGet("/about", () => Results.Ok(new
         {
             Library = "EricksonLopez.Pagination",
@@ -46,7 +40,7 @@ public static class Level0Conceptual
         }))
         .WithSummary("What is EricksonLopez.Pagination? Description and available packages");
 
-        // ─── 0b. What problem does it solve? ────────────────────────────────
+        // 0b. What problem does it solve?
         group.MapGet("/problem", () => Results.Ok(new
         {
             Problem = "Manual pagination is repetitive, error-prone, and difficult to scale",
@@ -73,7 +67,7 @@ public static class Level0Conceptual
         }))
         .WithSummary("What problem does it solve? Why this library exists");
 
-        // ─── 0c. Offset vs Keyset — when to use each? ───────────────────────
+        // 0c. Offset vs Keyset — when to use each?
         group.MapGet("/offset-vs-keyset", () => Results.Ok(new
         {
             OffsetPagination = new
@@ -120,7 +114,7 @@ public static class Level0Conceptual
         }))
         .WithSummary("Offset vs Keyset: technical differences, advantages, disadvantages, and selection criteria");
 
-        // ─── 0d. Comparison with alternatives ───────────────────────────────
+        // 0d. Comparison with alternatives
         group.MapGet("/comparison", () => Results.Ok(new
         {
             Note = "Comparison based on verifiable architectural capabilities of each library",
@@ -178,7 +172,7 @@ public static class Level0Conceptual
         }))
         .WithSummary("Comparison with alternatives: X.PagedList, Gridify, Sieve — verifiable architectural capabilities");
 
-        // ─── 0e. Explicit advantages and trade-offs ─────────────────────────
+        // 0e. Explicit advantages and trade-offs
         group.MapGet("/tradeoffs", () => Results.Ok(new
         {
             Advantages = new[]

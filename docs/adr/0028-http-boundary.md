@@ -1,7 +1,7 @@
 # ADR-0028 — HTTP Boundary: What the Library Does and Does Not Own
 
 ## Status
-Accepted — August 2026
+Accepted — August 2026 · **v3.0.0 Clarification:** `ApplyETagHeaders` defaults to `Cache-Control: private, no-cache` when caching headers are applied, protecting multi-tenant / authenticated endpoints from accidental shared proxy caching unless public `maxAge` caching is explicitly configured.
 
 ## Date
 2026-09-04

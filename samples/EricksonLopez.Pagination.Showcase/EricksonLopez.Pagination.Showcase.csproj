@@ -1,0 +1,58 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>EricksonLopez.Pagination.Showcase</RootNamespace>
+    <AssemblyName>EricksonLopez.Pagination.Showcase</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1707;IDE1006;CA1848;CA2007;CA1861;CA1859;CA1852;CA1031;CA1303;CA1812</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="linq2db" />
+    <PackageReference Include="linq2db.SQLite" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Abstractions\EricksonLopez.Pagination.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination\EricksonLopez.Pagination.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.AspNetCore\EricksonLopez.Pagination.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Blazor\EricksonLopez.Pagination.Blazor.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Cosmos\EricksonLopez.Pagination.Cosmos.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Dapper\EricksonLopez.Pagination.Dapper.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Elasticsearch\EricksonLopez.Pagination.Elasticsearch.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.EntityFrameworkCore\EricksonLopez.Pagination.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Grpc\EricksonLopez.Pagination.Grpc.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.LinqToDB\EricksonLopez.Pagination.LinqToDB.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.MongoDB\EricksonLopez.Pagination.MongoDB.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.OpenApi\EricksonLopez.Pagination.OpenApi.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Redis\EricksonLopez.Pagination.Redis.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Relay\EricksonLopez.Pagination.Relay.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Result\EricksonLopez.Pagination.Result.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.Analyzers\EricksonLopez.Pagination.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Pagination.SourceGenerators\EricksonLopez.Pagination.SourceGenerators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

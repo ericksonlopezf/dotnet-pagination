@@ -1,191 +1,109 @@
-# Audit Results
+# Audit Results — v3.0.0 Baseline
 
 ## 1. Repository Classification
 
-* **Type Detected**: NuGet Library / Multi-Package Ecosystem.
-* **Justification**: The repository contains 12 packable `.csproj` files (`<IsPackable>true</IsPackable>`). It does not contain a `Dockerfile` in the root source tree. It does not contain a `Program.cs` with `WebApplication.CreateBuilder` in `src/`. One solution file: `EricksonLopez.Pagination.slnx`.
+* **Type Detected**: Multi-Package .NET Library Ecosystem (NuGet).
+* **Scope**: `17` packable `.csproj` packages (`<IsPackable>true</IsPackable>`) orchestrated via `EricksonLopez.Pagination.slnx`.
+* **Runtime**: Targets pure `net10.0` LTS across all 15 runtime library assemblies (and `netstandard2.0` exclusively for `Analyzers` and `SourceGenerators`).
 
-## 2. Artifact Inventory (Found vs. Expected)
+---
 
-### Build Artifacts
-| Artifact | Status |
-|---|---|
-| `EricksonLopez.Pagination.slnx` | Found |
-| 12 source `.csproj` files | Found |
-| `Directory.Build.props` | Found |
-| `Directory.Packages.props` | Found |
-| `global.json` | Not found |
-| `NuGet.config` | Not found |
-| `.editorconfig` | Found (minimal — only `root = true`) |
-| `dotnet-tools.json` | Found (registers `dotnet-stryker` v4.16.0) |
-| `stryker-config.json` | Found |
-| `.runsettings` | Found |
+## 2. Artifact Inventory (Verified for v3.0.0)
 
-### CI/CD Artifacts
-| Artifact | Status |
-|---|---|
-| `.github/workflows/build.yml` | Found |
-| `.github/workflows/publish.yml` | Found |
-| `.github/workflows/benchmark.yml` | Found |
-| `.github/dependabot.yml` | Found |
-| `.github/CODEOWNERS` | Found |
-| `.github/ISSUE_TEMPLATE/bug_report.md` | Found |
-| `.github/ISSUE_TEMPLATE/feature_request.md` | Found |
-| `.github/PULL_REQUEST_TEMPLATE.md` | Found |
-
-### Community Health Files
-| Artifact | Status |
-|---|---|
-| `README.md` | Found |
-| `CHANGELOG.md` | Found |
-| `CONTRIBUTING.md` | Found |
-| `CODE_OF_CONDUCT.md` | Found |
-| `SECURITY.md` | Found |
-| `GOVERNANCE.md` | Found |
-| `SUPPORT.md` | Found |
-| `LICENSE` | Found (MIT) |
-| `TESTING-roadmap.md` | Found (translated from Spanish) |
-
-### Documentation Files (`/docs/`)
-| Artifact | Status |
-|---|---|
-| `docs/system-overview.md` | Found |
-| `docs/architecture.md` | Found |
-| `docs/api-reference.md` | Found |
-| `docs/api-inventory.md` | Found |
-| `docs/nuget-packages.md` | Found |
-| `docs/cookbook.md` | Found |
-| `docs/migration-guide.md` | Found |
-| `docs/ci-cd-pipelines.md` | Found |
-| `docs/quality-gates.md` | Found |
-| `docs/faq.md` | Found |
-| `docs/benchmark.md` | Found |
-| `docs/feature-matrix.md` | Found |
-| `docs/functional-map.md` | Found (translated from Spanish) |
-| `docs/diagrams.md` | Found (translated from Spanish) |
-| `docs/product-roadmap.md` | Found |
-| `docs/blog-post-draft.md` | Found (draft — not technical documentation) |
-| `docs/audit-results.md` | Found (this document) |
-| `docs/adr/` (21 ADRs) | Found |
-
-## 3. Source Projects (Verified from .csproj files)
-
-| Package | Target Frameworks | AOT | Trimmable |
-|---|---|---|---|
-| `EricksonLopez.Pagination.Abstractions` | net8.0;net9.0;net10.0 | `IsAotCompatible=true` | `IsTrimmable=true` |
-| `EricksonLopez.Pagination` | net8.0;net9.0;net10.0 | `IsAotCompatible=true` | `IsTrimmable=true` |
-| `EricksonLopez.Pagination.EntityFrameworkCore` | net8.0;net9.0;net10.0 | Not AOT (Expression.Compile) | `IsTrimmable=true` |
-| `EricksonLopez.Pagination.AspNetCore` | net8.0;net9.0;net10.0 | `IsAotCompatible=true` | `IsTrimmable=true` |
-| `EricksonLopez.Pagination.Dapper` | net8.0;net9.0;net10.0 | Not declared | Not declared |
-| `EricksonLopez.Pagination.MongoDB` | net8.0;net9.0;net10.0 | `IsAotCompatible=false` | Not declared |
-| `EricksonLopez.Pagination.Blazor` | net8.0;net9.0;net10.0 | `IsAotCompatible=true` | Not declared |
-| `EricksonLopez.Pagination.Grpc` | net8.0;net9.0;net10.0 | `IsAotCompatible=true` | Not declared |
-| `EricksonLopez.Pagination.OpenApi` | net8.0;net9.0;net10.0 | Not declared | Not declared |
-| `EricksonLopez.Pagination.Cosmos` | net8.0;net9.0;net10.0 | `IsAotCompatible=false` | Not declared |
-| `EricksonLopez.Pagination.SourceGenerators` | netstandard2.0 | N/A (Roslyn) | N/A |
-| `EricksonLopez.Pagination.Analyzers` | netstandard2.0 | N/A (Roslyn) | N/A |
-
-## 4. Inaccuracies Found and Corrected
-
-### Audit Pass 1 — Language Violations (Corrected)
-1. **`TESTING-roadmap.md`** was entirely in Spanish. Translated to English.
-2. **`docs/functional-map.md`** was entirely in Spanish. Translated to English.
-3. **`docs/diagrams.md`** had Spanish section headers and content. Translated to English.
-4. **`docs/feature-matrix.md`** had Spanish date (`Agosto 2026`) and multiple Spanish sections. Translated to English.
-
-### Audit Pass 1 — Documentation Inaccuracies (Corrected)
-5. **`dotnet-tools.json`** registers `dotnet-stryker` v4.16.0 — but `CONTRIBUTING.md`, `quality-gates.md`, and `faq.md` all stated it was NOT in the manifest. All three files corrected.
-6. **`docs/faq.md` Q6** stated `EricksonLopez.Pagination.Cosmos` targets `net8.0` only — the actual `.csproj` specifies `net8.0;net9.0;net10.0`. Corrected.
-7. **`docs/diagrams.md` dependency graph** showed `Grpc → Core` — the actual `.csproj` references only `Abstractions`. Corrected.
-8. **`docs/audit-results.md`** (previous version) stated `dotnet-ef` was the only local tool — incorrect. Updated.
-
-### Audit Pass 2 — Critical Inaccuracies (Corrected in this pass)
-9. **`CHANGELOG.md` `[Unreleased]` section** stated "No changes yet" despite 7 documented improvements/fixes/deprecations present in `Directory.Build.props` `<PackageReleaseNotes>` — all verifiable in source code. Section populated with correct entries (Changed, Added, Fixed, Improved).
-10. **`README.md` Codecov badge** referenced wrong GitHub slug `ericksonlopez/dotnet-pagination` (missing the 'f'). Corrected to `ericksonlopezf/dotnet-pagination` to match all other file references.
-11. **`.github/CODEOWNERS`** used `@ericksonlopez` — all workflow URLs, SECURITY.md, and SUPPORT.md consistently use `@ericksonlopezf`. Corrected to `@ericksonlopezf`.
-12. **`docs/audit-results.md` Section 6** (this file, previous version) documented `benchmark.yml` trigger as "Manual / scheduled" — the actual workflow triggers on `push` to `main` and `pull_request` against `main`. Corrected.
-13. **`docs/audit-results.md` Section 6** (this file, previous version) documented the strong name secret as `STRONG_NAME_KEY_BASE64` — `publish.yml` uses `SIGNING_KEY_BASE64`. Corrected.
-
-### Audit Pass 2 — Expansion (Added in this pass)
-14. **`docs/system-overview.md`** was 23 lines (sparse). Expanded to a complete system overview including package ecosystem table, feature table, performance model, and architecture overview.
-
-15. **ADR Naming**: `docs/adr/0040-use-of-dummy-snk.md` disambiguates the dummy SNK strategy from `docs/adr/0001-core-and-orm-architecture.md`.
-16: **`.editorconfig`** enforces code quality, analyzer severities (including CA1305 warning, IDE1006, CA1707), and C# 12/13 conventions across the solution.
-17. **`docs/testing-roadmap.md`** standardized in `/docs/` following `kebab-case.md` conventions.
-
-## 5. Architectural Findings (Verified)
-
-* The design adheres strictly to separation of concerns: `Core` has no assumptions about implementations; adapters (`.EntityFrameworkCore`, `.Dapper`, `.MongoDB`) extend it.
-* `Blazor` and `Grpc` reference only `Abstractions` (not `Core`), minimizing their dependency footprint.
-* `SourceGenerators` and `Analyzers` target `netstandard2.0` (required for Roslyn hosting) and are compile-time only.
-* `EricksonLopez.Pagination.EntityFrameworkCore` explicitly documents why it is NOT AOT-compatible: `ExpressionCache.GetOrCompile` uses `Expression.Compile()` which emits IL at runtime.
-* The ecosystem targets trimmable compatibility for all packages, though not all declare `IsTrimmable=true` explicitly.
-
-## 6. CI/CD Infrastructure (Verified)
-
-| Workflow | Trigger | Key Steps |
+### Build & Governance Artifacts
+| Artifact | Status | Details |
 |---|---|---|
-| `build.yml` | `push` to `main`, `pull_request` against `main` | Restore, build, test (with coverage), verify Native AOT, upload to Codecov |
-| `publish.yml` | `push` to `main` (auto-tags via Conventional Commits, gated by new tag) | Inject SNK, restore, build, pack all 12 packages, push to NuGet.org |
-| `benchmark.yml` | `push` to `main`, `pull_request` against `main` | Runs BenchmarkDotNet on `EricksonLopez.Pagination.Benchmarks`, uploads artifacts |
+| `EricksonLopez.Pagination.slnx` | Present | Primary ecosystem solution |
+| 17 source `.csproj` files | Present | All packable (`VersionPrefix=3.0.0`) |
+| `Directory.Build.props` | Present | Central analyzers, Strong Naming (`EricksonLopez.snk`), SBOM (`GenerateSBOM=true`), `EnablePackageValidation=true`, `PackageValidationBaselineVersion=2.0.0`, `NoWarn` regex stripping `NU1901`–`NU1904` |
+| `Directory.Packages.props` | Present | Central Package Management (`ManagePackageVersionsCentrally=true`, `CentralPackageTransitivePinningEnabled=true`) |
+| `global.json` | Present | Pins .NET SDK toolchain with `rollForward` policy |
+| `NuGet.config` | Present | `PackageSourceMapping` configured |
+| `.editorconfig` & `tests/.editorconfig` | Present | Enforces `CS1591`, `CS0618`, `CS0619`, `IDE1006`, `CA1707`, `CA1852`, `CA1305`, `xUnit1051`; test-scoped `IDE1006` override per ADR-0038 |
+| `dotnet-tools.json` | Present | Registers `dotnet-stryker` `v5.0.0` |
+| 17 `stryker-*-config.json` files | Present | One profile per packable assembly (`High 100% / Low 98% / Break 95%`, `concurrency: 2`, `*ConfigureAwait*` only) |
+| `.runsettings` | Present | Coverlet coverage exclusions |
 
-**Secrets Used**:
-- `NUGET_API_KEY` — NuGet.org publish key (static API key)
-- `CODECOV_TOKEN` — Codecov upload token
-- `SIGNING_KEY_BASE64` — Base64-encoded Strong Name Key (injected at CI time, decoded to `DummyDevelopmentKey.snk`)
-- `GITHUB_TOKEN` — Auto-provided by GitHub; used by `mathieudutour/github-tag-action` to create version tags
+### CI/CD Artifacts (`.github/`)
+| Artifact | Trigger / Purpose |
+|---|---|
+| `.github/workflows/ci.yml` | Master CI orchestrator (`push`, `pull_request` on `main`/`develop`) |
+| `.github/workflows/dotnet-build-test.yml` | Reusable build, test, Coverlet coverage, SonarCloud & Codecov upload |
+| `.github/workflows/aot-smoke-test.yml` | Linux Native AOT publish & execution of `EricksonLopez.Pagination.AotSmokeTest` |
+| `.github/workflows/repo-compliance.yml` | Executes `scripts/verify-compliance.ps1` |
+| `.github/workflows/benchmark-regression-gate.yml` | PR latency (`<= 5%`) & zero-alloc regression gate via `scripts/verify-benchmark-gate.ps1` |
+| `.github/workflows/nightly.yml` | Daily (`02:00 UTC`) compliance, tests, benchmark gate, & mutation matrix |
+| `.github/workflows/mutation-testing.yml` | 17-package Stryker.NET matrix + `mutation-testing/stryker` status gate |
+| `.github/workflows/release-please.yml` | Release Please automation (tracks `.release-please-manifest.json`, triggers `publish.yml`) |
+| `.github/workflows/publish.yml` | Deferred mutation gate (`verify-mutation-gate.js`), `dotnet pack` (17 packages + `.snupkg`), Sigstore provenance, NuGet OIDC push, GitHub Release |
+| `.github/CODEOWNERS`, `dependabot.yml`, Templates | `@ericksonlopezf` ownership, weekly NuGet & monthly Actions Dependabot |
 
-**CI Multi-Target SDKs**: `build.yml` and `publish.yml` install dedicated .NET 8.0.x, 9.0.x, and 10.0.x SDK toolchains ensuring all targets are compiled and tested natively.
+---
 
-## 7. Technical Debt Detected
+## 3. Source Packages Matrix (Verified from `.csproj` files)
 
-| ID | Description | Risk | Status |
+| Package | Target Frameworks | AOT / Trim Declarations | Direct `src/` Dependencies |
 |---|---|---|---|
-| TD-001 | `build.yml` missing explicit .NET 9.0.x SDK installation | Medium | **Fixed in Audit Pass 3** |
-| TD-002 | `Directory.Build.props` suppresses warnings `CA1014`, `CA1716`, `CA1000`, `S1133` | Low | Open (documented with justification) |
-| TD-003 | `NUGET_API_KEY` static secret — `SECURITY.md` notes planned migration to OIDC Trusted Publishing | Medium | Open |
-| TD-004 | `.editorconfig` contains only `root = true` — no style rules defined | Low | **Fixed in Audit Pass 3** |
-| TD-005 | ADR naming conflict: two files share number `0001` | Low | Open (historical, renaming breaks cross-references) |
-| TD-006 | `global.json` missing — .NET SDK version not pinned to a file | Low | **Fixed in Audit Pass 3** |
-| TD-007 | `CHANGELOG.md [Unreleased]` was empty despite 7 documented source changes | High | **Fixed in Audit Pass 2** |
-| TD-008 | `README.md` Codecov badge had wrong GitHub slug | High | **Fixed in Audit Pass 2** |
-| TD-009 | `CODEOWNERS` used wrong GitHub handle (`@ericksonlopez` vs `@ericksonlopezf`) | Medium | **Fixed in Audit Pass 2** |
+| `EricksonLopez.Pagination.Abstractions` | `net10.0` | `IsAotCompatible=true` | None (Pure Contracts, including `ICursorEncoder` & `DecodeAsync`) |
+| `EricksonLopez.Pagination` | `net10.0` | `IsAotCompatible=true` | `Abstractions` |
+| `EricksonLopez.Pagination.EntityFrameworkCore` | `net10.0` | Not AOT (`Expression.Compile` in dynamic `FilterExpression`), `EnableTrimAnalyzer` | `Core`, `Abstractions` |
+| `EricksonLopez.Pagination.AspNetCore` | `net10.0` | `IsAotCompatible=true` | `Core`, `Abstractions` |
+| `EricksonLopez.Pagination.Dapper` | `net10.0` | `EnableTrimAnalyzer` | `Core`, `Abstractions` |
+| `EricksonLopez.Pagination.MongoDB` | `net10.0` | `IsAotCompatible=false` (driver) | `Core`, `Abstractions` |
+| `EricksonLopez.Pagination.Cosmos` | `net10.0` | `IsAotCompatible=false` (SDK) | `Core`, `Abstractions` |
+| `EricksonLopez.Pagination.Elasticsearch` | `net10.0` | `IsAotCompatible=false` (client) | `Core`, `Abstractions` |
+| `EricksonLopez.Pagination.LinqToDB` | `net10.0` | `IsAotCompatible=false` (LINQ expressions) | `Core`, `Abstractions` |
+| `EricksonLopez.Pagination.Redis` | `net10.0` | `IsAotCompatible=true` | `Abstractions` |
+| `EricksonLopez.Pagination.Relay` | `net10.0` | `IsAotCompatible=true` | `Abstractions` |
+| `EricksonLopez.Pagination.Blazor` | `net10.0` | `IsAotCompatible=true` | `Abstractions` |
+| `EricksonLopez.Pagination.Grpc` | `net10.0` | `IsAotCompatible=true` | `Abstractions` |
+| `EricksonLopez.Pagination.OpenApi` | `net10.0` | `IsAotCompatible=false` (uses `Swashbuckle.AspNetCore` 10.x + `Microsoft.AspNetCore.OpenApi` 10.x) | `Abstractions` |
+| `EricksonLopez.Pagination.Result` | `net10.0` | `IsAotCompatible=true`, `IsTrimmable=true` | `Abstractions` (+ `EricksonLopez.Result`) |
+| `EricksonLopez.Pagination.Analyzers` | `netstandard2.0` | N/A (Roslyn Analyzer) | None (compile-time only) |
+| `EricksonLopez.Pagination.SourceGenerators` | `netstandard2.0` | N/A (Incremental Generator) | None (compile-time only) |
 
-## 8. Prioritized Recommendations
+---
 
-1. **[P0 — Fixed]** Populate `CHANGELOG.md [Unreleased]` from verifiable source changes. *(Done)*
-2. **[P0 — Fixed]** Correct Codecov badge slug and CODEOWNERS GitHub handle. *(Done)*
-3. **[P1 — Fixed]** Add explicit `.NET 9.0.x` SDK install step in `build.yml` and `publish.yml` to ensure `net9.0` targets are tested with the correct toolchain. *(Done)*
-4. **[P1 — Medium]** Migrate NuGet publishing from static `NUGET_API_KEY` to OIDC Trusted Publishing (keyless). See `SECURITY.md` Supply Chain section.
-5. **[P2 — Fixed]** Pin .NET SDK version in `global.json` for reproducible builds across all developer environments. *(Done)*
-6. **[P2 — Fixed]** Add meaningful `.editorconfig` rules (indentation, charset, end-of-line, C# conventions) for consistent code style. *(Done)*
-7. **[P3 — Low]** Resolve suppressed warnings in `Directory.Build.props` incrementally; each suppression is already documented with justification but represents future maintenance burden.
+## 4. Security & Supply Chain Verification (v3.0.0)
 
-## 9. Risks Detected
+* **Fail-Closed Cursor Security**: `HmacCursorEncoder` (binary frame `0x03`, HMAC-SHA256, `CryptographicOperations.FixedTimeEquals`) is the default encoder in `AddPagination()`. Production environments fail closed with `InvalidOperationException` at startup if `DevelopmentDefault` is left active unless `AllowDevelopmentDefaultInProduction = true`.
+* **No Legacy Downgrade by Default**: `PaginationCoreOptions.AcceptLegacyCursors` defaults to `false` in `v3.0.0`, and is unconditionally rejected under `WithTenant(...)`.
+* **Mutual Exclusion & Strict Input Validation**: `CursorPaginationParameters` enforces mutual exclusion between `First`/`After` and `Last`/`Before`; `PaginationAspNetCoreOptions.ClampPageSizeToMax` defaults to `false` (HTTP 400 ProblemDetails by default); `CursorSqlBuilder.From` and `SortParameters.ValidateColumnName` enforce strict identifier syntax and bounds.
+* **Keyless Publishing & Provenance**: `publish.yml` authenticates to NuGet.org via OIDC (`NuGet/login`), attaches Sigstore build provenance (`actions/attest-build-provenance`), signs assemblies with `EricksonLopez.snk` from `SNK_KEY` secret, and packs all 17 `.nupkg` + `.snupkg` artifacts.
 
-### Security Risks
+---
 
-| Risk | Severity | Details | Mitigation |
-|---|---|---|---|
-| Static `NUGET_API_KEY` secret | Medium | `publish.yml` uses a long-lived API key. If the key is compromised, packages can be published impersonating the maintainer. | Migrate to OIDC Trusted Publishing (keyless). `SECURITY.md` already documents this as a planned upgrade. |
-| `Base64CursorEncoder` as current default | Medium | Without `HmacCursorEncoder`, cursor values are Base64-encoded only (not signed). Clients can decode and manipulate cursor contents, potentially bypassing authorization bounds. | Documented in `SECURITY.md`. Library logs a startup warning when no HMAC encoder is configured. `HmacCursorEncoder` is production-ready and opt-in. |
-| No `global.json` SDK pin | Low | Without a pinned SDK, developers may build with different .NET SDK versions, leading to subtle behavioral differences. `dotnet-tools.json` pins `dotnet-stryker` v4.16.0 but the main SDK is unpinned. | Add `global.json` pinning the SDK to a specific `10.0.x` patch. |
-| `DummyDevelopmentKey.snk` in repository | Low | The development strong name key is checked in (by design, as documented in [ADR-0040](adr/0040-use-of-dummy-snk.md)). The production key is injected from `SIGNING_KEY_BASE64` CI secret. | Documented in ADR-0040. The dev key provides assembly identity for local builds; it does not provide security guarantees. Risk is accepted by design. |
+## 5. Deep v3.0.0 Remediation Summary
 
-### Compatibility Risks
+* Eliminated CVE / NuGet warning suppressions (`NU1901`–`NU1904`) across source, test, sample, and benchmark projects (`Directory.Build.props`, `Benchmarks.csproj`, `DemoApp.Api.csproj`).
+* Replaced `Expression.Constant` cursor inlining with `KeysetCursorValueBox<TValue>` field access in EF Core and LinqToDB (superseding ADR-0018) to prevent query plan cache bloat and SQL injection risk.
+* Relocated `ICursorEncoder` (with virtual default interface method `DecodeAsync`) into `EricksonLopez.Pagination.Abstractions`, decoupling `Relay`, `OpenApi`, `Grpc`, and `Blazor` from `Core`.
+* Enforced script-injection hardening (`env:` indirection), explicit minimal `permissions:`, valid script CLI flags across all 9 GitHub Actions workflows, and narrowed `.sonarcloud.properties` + CI exclusions strictly to test/sample/benchmark/generated paths.
+* Verified `samples/DemoApp/DemoApp.slnx` and both benchmark suites (`tests/EricksonLopez.Pagination.Benchmarks` and `benchmarks/src/EricksonLopez.Pagination.Benchmarks.slnx`) build cleanly (`0` errors, `0` warnings) and execute against v3.0.0.
+* Verified full multi-TFM suite (`7,430 / 7,430` passed across `50` runs, `0` failed, `0` skipped), consolidated XPlat coverage (`99.74%` lines, `97.65%` branches), and `linux-x64` Docker Native AOT publish & binary execution (`0` `IL*` warnings, exit `0`).
 
-| Risk | Severity | Details |
-|---|---|---|
-| `net9.0` not explicitly tested in CI | Medium | `build.yml` installs `8.0.x` and `10.0.x` SDKs only. `net9.0` multi-targeting compiles via SDK roll-forward but is not validated with a dedicated 9.x toolchain. Runtime differences between .NET 9 and 10 may go undetected. |
-| `PackageValidationBaselineVersion=1.0.0` with no published `1.0.0` | Low | `EnablePackageValidation` is set with baseline `1.0.0` for all packable projects. Until `1.0.0` is published to NuGet.org, API surface validation against a real baseline is not enforced. First publish will establish the baseline. |
-| `EricksonLopez.Pagination.EntityFrameworkCore` not AOT-compatible | Informational | `ExpressionCache.GetOrCompile` uses `Expression.Compile()` (IL emit at runtime). Explicitly documented in the `.csproj` and in `docs/nuget-packages.md`. Consumers requiring AOT must use Dapper with manually-written SQL. |
-| MongoDB and Cosmos DB not AOT-compatible | Informational | Both explicitly set `IsAotCompatible=false`. The underlying SDKs (`MongoDB.Driver`, `Microsoft.Azure.Cosmos`) have AOT limitations that are outside the library's control. |
+---
 
-### Breaking Change Risks
+## 6. Stryker.NET 17-Package Mutation Verification (`v3.0.0`, Zero Suppressions)
 
-| Risk | Severity | Details |
-|---|---|---|
-| Keyset fingerprint FNV-1a change (v2 cursor invalidation) | High (one-time) | [ADR-0007](adr/0007-keyset-fingerprint-fnv1a.md): The keyset fingerprint algorithm changed from `HashCode` (process-local randomized seed) to FNV-1a 32-bit (deterministic). Existing cursors from pre-FNV-1a builds are invalidated on upgrade. Clients receive `InvalidPaginationCursorException`. This is a one-time, fully documented migration cost. |
-| `EffectivePageSize` removal | Resolved | `CursorPaginationParameters.EffectivePageSize` was cleanly replaced with `GetPageSize(int defaultSize)` under the Zero-Obsolete policy. |
-| `AsPagedAsyncEnumerable` rename | Resolved | Replaced with `ToPagedAsyncEnumerable` across the entire codebase under the Zero-Obsolete policy. |
+All 17 packages were verified with `dotnet-stryker v5.0.0` (`High 100% / Low >= 98% / Break >= 95%`, `--target-framework net10.0`) after purging all legacy `// Stryker disable` suppressions: **`17 / 17`** pass `Break >= 95%` (`ExitCode 0`, aggregate **`96.75%`**: `7,937` Killed, `69` Timeout, `250` Survived, `19` NoCoverage, `0` Errors):
 
+| Package | Score | Status (`>= 95%`) | Killed | Timeout | Survived | NoCov |
+|---|---:|---|---:|---:|---:|---:|
+| `EricksonLopez.Pagination.Blazor` | `100.00%` | PASS | 21 | 0 | 0 | 0 |
+| `EricksonLopez.Pagination.Result` | `100.00%` | PASS | 18 | 0 | 0 | 0 |
+| `EricksonLopez.Pagination.Relay` | `100.00%` | PASS | 70 | 0 | 0 | 0 |
+| `EricksonLopez.Pagination.Redis` | `99.08%` | PASS | 108 | 0 | 1 | 0 |
+| `EricksonLopez.Pagination.Abstractions` | `98.63%` | PASS | 423 | 8 | 6 | 0 |
+| `EricksonLopez.Pagination.Grpc` | `98.60%` | PASS | 141 | 0 | 2 | 0 |
+| `EricksonLopez.Pagination.OpenApi` | `98.48%` | PASS | 195 | 0 | 3 | 0 |
+| `EricksonLopez.Pagination.SourceGenerators` | `98.36%` | PASS | 1,136 | 2 | 17 | 2 |
+| `EricksonLopez.Pagination.Dapper` | `97.48%` | PASS | 1,053 | 30 | 28 | 0 |
+| `EricksonLopez.Pagination.Cosmos` | `97.04%` | PASS | 128 | 3 | 4 | 0 |
+| `EricksonLopez.Pagination.MongoDB` | `96.96%` | PASS | 669 | 0 | 20 | 1 |
+| `EricksonLopez.Pagination.Elasticsearch` | `96.64%` | PASS | 230 | 0 | 6 | 2 |
+| `EricksonLopez.Pagination.AspNetCore` | `95.89%` | PASS | 512 | 1 | 21 | 1 |
+| `EricksonLopez.Pagination.Analyzers` | `95.74%` | PASS | 493 | 2 | 16 | 6 |
+| `EricksonLopez.Pagination.EntityFrameworkCore` | `95.70%` | PASS | 1,131 | 5 | 48 | 3 |
+| `EricksonLopez.Pagination` (Core) | `95.28%` | PASS | 1,017 | 13 | 50 | 1 |
+| `EricksonLopez.Pagination.LinqToDB` | `95.06%` | PASS | 592 | 5 | 28 | 3 |

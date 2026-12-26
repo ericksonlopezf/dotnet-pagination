@@ -21,5 +21,9 @@ public enum DatabaseDialect
     /// <summary>
     /// Specifies the Microsoft SQL Server database dialect.
     /// </summary>
-    SqlServer
+    SqlServer,
+    /// <summary>
+    /// Specifies the Oracle Database dialect (uses colon parameter prefix and OFFSET ... FETCH).
+    /// </summary>
+    Oracle
 }
