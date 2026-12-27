@@ -31,8 +31,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="buildTransitive\EricksonLopez.Pagination.Analyzers.props" Pack="true" PackagePath="buildTransitive\" />
-    <None Include="buildTransitive\EricksonLopez.Pagination.Analyzers.props" Pack="true" PackagePath="build\" />
+    <None Include="buildTransitive/EricksonLopez.Pagination.Analyzers.props" Pack="true" PackagePath="buildTransitive" />
+    <None Include="buildTransitive/EricksonLopez.Pagination.Analyzers.props" Pack="true" PackagePath="build" />
   </ItemGroup>
 
   <ItemGroup>

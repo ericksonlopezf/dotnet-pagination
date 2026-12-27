@@ -123,6 +123,9 @@ jobs:
           ARGS+=(--logger "trx;LogFileName=test-results.trx" --results-directory ./test-results --collect:"XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover,cobertura)
           dotnet "${ARGS[@]}"
 
+      - name: Verify Package Creation
+        run: dotnet pack EricksonLopez.Pagination.slnx --no-build --configuration Release -p:TreatWarningsAsErrors=true
+
       - name: End Sonar Analysis
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
