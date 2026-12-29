@@ -76,7 +76,7 @@ Affected binary contracts verified via `ApiCompat` against NuGet `2.0.0`:
 - **HTTP 400 instead of silent clamping (`BC-018`)**: `PaginationAspNetCoreOptions.ClampPageSizeToMax` defaults to `false`. Oversized `pageSize`, `first`, or `last` values return HTTP `400 Bad Request` (`ProblemDetails`). To preserve `2.0.0` clamping behavior during migration:
   ```csharp
   builder.Services.AddPagination(
-      configureCore: core => core.MaxPageSize = 100,
+      configure: core => core.MaxPageSize = 100,
       configureAspNetCore: aspNetCore => aspNetCore.ClampPageSizeToMax = true);
   ```
 - **Private ETag caching (`BC-021`)**: `ApplyETagHeaders` defaults `Cache-Control` to `private, no-cache` when `maxAge` is omitted so multi-tenant pages are not cached by shared proxies.
@@ -88,7 +88,7 @@ Affected binary contracts verified via `ApiCompat` against NuGet `2.0.0`:
 - **Dapper table identifiers (`BC-009`)**: `CursorSqlBuilder.From(string table)` rejects subqueries, `JOIN` clauses, comments, semicolons, and identifiers exceeding `200` chars with `ArgumentException`. Pass clean table/view names (with optional schema prefix and single alias).
 - **Sort column syntax (`BC-010`)**: `SortParameters.ValidateColumnName` unconditionally enforces valid identifier syntax (`<= 200` chars) before checking `allowedProperties`. Remove SQL expressions from `allowedProperties`.
 - **64-bit skip overflow (`BC-011`)**: `((long)Page - 1L) * effectivePageSize > int.MaxValue` now throws `ArgumentOutOfRangeException` across `EntityFrameworkCore`, `LinqToDB`, and `MongoDB`. Use keyset pagination for deep datasets.
-- **Dapper keyset arity & escaping (`BC-013`)**: Ensure `DapperKeysetBuilder<T>` specifies one `SelectKey(...)` per `ORDER BY` column. Single-column Dapper cursors (`%25`, `%7C`) and Elasticsearch cursors (`%1F`) now percent-escape delimiters symmetrically.
+- **Dapper keyset arity & escaping (`BC-013`)**: Ensure `DapperKeysetBuilder<T>` specifies one `WithCursorColumns(...)` selector per `ORDER BY` column. Single-column Dapper cursors (`%25`, `%7C`) and Elasticsearch cursors (`%1F`) now percent-escape delimiters symmetrically.
 - **Net8 HMAC decode consistency (`BC-012`)**: Signature segments longer than `44` characters throw `InvalidPaginationCursorException` instead of `ArgumentException` on `net8.0`.
 
 ---

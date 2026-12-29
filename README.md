@@ -465,7 +465,8 @@ app.MapGet("/api/orders/dapper", async (
     var page = await new DapperKeysetBuilder<OrderDto>(connection, cursor)
         .Select("id AS Id, customer_id AS CustomerId, total_amount AS TotalAmount, created_at AS CreatedAt")
         .From("orders")
-        .Where("status = @Status", new { Status = "Completed" })
+        .Where("status = @Status")
+        .WithParam(new { Status = "Completed" })
         .OrderBy("created_at", SortDirection.Descending)
         .ThenBy("id", SortDirection.Ascending)
         .WithCursorColumns(
