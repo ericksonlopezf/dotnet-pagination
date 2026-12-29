@@ -46,7 +46,7 @@ Note: `AcceptLegacyCursors` defaults to `false` in v3.0.0. See [SECURITY.md](../
 
 ## 7. Is `dotnet-stryker` in the local tool manifest?
 
-Yes. `dotnet-tools.json` registers `dotnet-stryker` at `v5.0.0`. After cloning, run `dotnet tool restore` to install it locally, then run mutation tests against any of the 17 `stryker-*.json` profiles:
+Yes. `dotnet-tools.json` (and `.config/dotnet-tools.json`) registers `dotnet-stryker` at `v5.2.0`. After cloning, run `dotnet tool restore` to install it locally, then run mutation tests against any of the 17 `stryker-*.json` profiles:
 ```bash
 dotnet tool restore
 dotnet stryker --config-file stryker-config.json

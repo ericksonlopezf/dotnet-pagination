@@ -1,32 +1,34 @@
 # 📊 Benchmark Results (v3.0.0 Verified Suite)
 
-All measurements below were collected on the finalized **v3.0.0** codebase with zero `NoWarn` CVEs and real PostgreSQL 16 (Docker / Testcontainers) B-Tree indexing.
+All measurements below are sourced directly from the **8 committed BenchmarkDotNet artifacts** (`*-report-github.md`) in:
+- `tests/EricksonLopez.Pagination.Benchmarks/BenchmarkDotNet.Artifacts/results/` (5 micro/EF Core suites)
+- `benchmarks/src/EricksonLopez.Pagination.Benchmarks.Runner/BenchmarkDotNet.Artifacts/results/` (3 multi-engine suites)
+- `benchmarks/results/baseline.json` (CI regression gate baseline)
 
 ## 🖥️ Environment & Setup
-- **Hardware**: 12th Gen Intel Core i7-12700K 3.60 GHz (20 logical / 12 physical cores), Windows 11 (10.0.26300.9974)
-- **Runtime**: .NET 10.0.14 (SDK 10.0.403), X64 RyuJIT x86-64-v3, Release configuration
-- **Harness**: BenchmarkDotNet v0.15.8 (`ShortRun`, `InProcessEmitToolchain`, `[MemoryDiagnoser]`)
-- **Dataset**: 1,000,000 rows in PostgreSQL 16 (`IX_Users_Id` and composite `IX_Products_CreatedAt_Id`), plus in-memory microbenchmarks
-- **EF Core**: All queries execute with `AsNoTracking()` and without ambient transactions
+- **Hardware**: AMD Ryzen 7 9800X3D 4.70GHz, 1 CPU, 8 logical and 8 physical cores, Windows 11 (10.0.26200.8875/25H2)
+- **Runtime**: .NET 10.0.10 (SDK `10.0.302`), X64 RyuJIT x86-64-v4, Release configuration
+- **Harness**: BenchmarkDotNet v0.15.8 (`DefaultJob` for microbenchmarks / EF Core comparison; `InvocationCount=1, UnrollFactor=1` for 1,000,000-row database benchmarks)
+- **Dataset**: 1,000,000 rows in PostgreSQL 16 (and SQL Server, MySQL, Oracle, SQLite for multi-engine suites) with `AsNoTracking()` and without ambient transactions
 
 ## 🏆 Legend
-- **🚀 EricksonLopez**: Reference implementation (`EricksonLopez.Pagination.EntityFrameworkCore` v3.0.0 with `HmacCursorEncoder` + `M|v2|<fp>` cursors)
-- **🔧 RawSqlOffset / RawSqlKeyset**: Hand-crafted parameterized SQL / ADO.NET baselines
+- **🚀 EricksonLopez**: Reference implementation (`EricksonLopez.Pagination` / `EricksonLopez.Pagination.EntityFrameworkCore` v3.0.0 with `HmacCursorEncoder` cursors)
+- **🔧 RawSqlOffset**: Hand-crafted parameterized EF Core / SQL offset baseline
 - **🛡️ MR.EntityFrameworkCore.KeysetPagination**: Unsecured keyset comparison library (raw key objects, no signed cursor strings)
 
 ---
 
 ## 🚀 1. Deep Pagination Scaling (1,000,000 Rows, PostgreSQL 16)
-`EFCoreDeepPaginationBenchmarks` fetching `PageSize = 100` at Page 1 (0 skipped), Page 100 (9,900 skipped), and Page 10,000 (999,900 skipped):
+`EFCoreDeepPaginationBenchmarks-report-github.md` fetching `PageSize = 100` at Page 1 (0 skipped), Page 100 (9,900 skipped), and Page 10,000 (999,900 skipped):
 
 | Method | TargetPage | Rows Skipped | Mean Latency | Median Latency | StdDev | Allocated | Speedup vs Offset |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Offset_Degradation | 1 | 0 | 13.001 ms | 12.972 ms | 0.207 ms | 52.53 KB | 1.0x (Baseline) |
-| **Keyset_Stability** | 1 | 0 | **1.407 ms** | **1.417 ms** | 0.031 ms | 59.55 KB | **9.2x faster** |
-| Offset_Degradation | 100 | 9,900 | 14.046 ms | 14.099 ms | 0.147 ms | 52.98 KB | 1.0x (Baseline) |
-| **Keyset_Stability** | 100 | 9,900 | **1.458 ms** | **1.435 ms** | 0.072 ms | 59.17 KB | **9.6x faster** |
-| Offset_Degradation | 10,000 | 999,900 | 64.804 ms | 64.387 ms | 1.105 ms | 53.32 KB | 1.0x (Baseline) |
-| **Keyset_Stability** | 10,000 | 999,900 | **1.381 ms** | **1.341 ms** | 0.101 ms | 59.45 KB | **46.9x faster** |
+| `Offset_Degradation` | 1 | 0 | 16.826 ms | 15.803 ms | 4.088 ms | 46.91 KB | 1.0x (Baseline) |
+| **`Keyset_Stability`** | 1 | 0 | **2.619 ms** | **2.115 ms** | 1.081 ms | 54.16 KB | **6.4x faster** |
+| `Offset_Degradation` | 100 | 9,900 | 14.784 ms | 14.379 ms | 1.797 ms | 47.57 KB | 1.0x (Baseline) |
+| **`Keyset_Stability`** | 100 | 9,900 | **3.442 ms** | **2.324 ms** | 2.185 ms | 56.01 KB | **4.3x faster** |
+| `Offset_Degradation` | 10,000 | 999,900 | 74.486 ms | 70.477 ms | 12.236 ms | 47.70 KB | 1.0x (Baseline) |
+| **`Keyset_Stability`** | 10,000 | 999,900 | **5.665 ms** | **4.446 ms** | 4.275 ms | 56.52 KB | **13.1x faster** |
 
 ### 📊 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` Proof (ADR-0019)
 Executed directly on the 1,000,000-row `"Products"` table with composite B-Tree index `"IX_Products_CreatedAt_Id"`:
@@ -39,115 +41,78 @@ Executed directly on the 1,000,000-row `"Products"` table with composite B-Tree 
 
 ---
 
-## 🔒 2. Keyset vs Raw SQL ADO.NET Baseline & Isolated Codec Cost
-`KeysetVsRawSqlBenchmark` comparing raw `NpgsqlCommand` SQL against the full EF Core + HMAC v3.0.0 cursor pipeline:
+## 🔐 2. Cryptographic Cursor Codec Benchmark (`Base64` vs `HMAC-SHA256`)
+In-memory microbenchmark (`CursorEncoderBenchmarks-report-github.md`) measuring cursor encoding and HMAC-SHA256 constant-time verification:
 
-| Method | Mean Latency | Median Latency | StdDev | Allocated | Description |
-|---|---:|---:|---:|---:|---|
-| `Cursor_Codec_Only` | **1.005 μs** | **1.007 μs** | 0.005 μs | 872 B | Isolated HMAC-SHA256 cursor decode + encode |
-| `RawSql_Keyset` | 334.414 μs | 337.131 μs | 11.201 μs | 2,334 B | Raw `NpgsqlCommand` index seek |
-| `EricksonLopez_Keyset_Full` | **889.925 μs** | **906.038 μs** | 35.848 μs | 54,028 B | Full EF Core keyset + HMAC token pipeline |
-| `RawSql_Offset` | 4,464.061 μs | 4,212.419 μs | 1,316.610 μs | 2,397 B | Raw `NpgsqlCommand` offset at depth 49,900 |
-
----
-
-## 🔐 3. Cryptographic Cursor Codec Benchmark (`Base64` vs `HMAC-SHA256` vs `TTL`)
-In-memory microbenchmark (`CursorCodecBenchmark`) measuring v3.0.0 binary token serialization and HMAC-SHA256 verification:
-
-| Method | Mean Latency | StdDev | Gen0 / 1k Ops | Allocated | Ratio vs Base64 | Security Guarantee |
+| Method | Mean Latency | Error | StdDev | Gen0 | Allocated | Security Guarantee |
 |---|---:|---:|---:|---:|---:|---|
-| `Base64_Encode_Single` | **12.61 ns** | 0.069 ns | 0.0031 | 40 B | 1.00x | None (Obfuscation only) |
-| `Base64_Decode_Single` | **20.74 ns** | 0.285 ns | 0.0030 | 40 B | 1.65x | None |
-| `Base64_Encode_Multi` | **22.72 ns** | 0.421 ns | 0.0104 | 136 B | 1.80x | None |
-| `Base64_Decode_Multi` | **34.01 ns** | 0.124 ns | 0.0079 | 104 B | 2.70x | None |
-| `Hmac_Encode_Single` | 340.31 ns | 3.992 ns | 0.0377 | 496 B | 27.00x | 🔒 HMAC-SHA256 Authenticated |
-| `Hmac_Decode_Single` | 478.51 ns | 8.706 ns | 0.0134 | 184 B | 37.96x | 🔒 Constant-Time Signature Verified |
-| `Hmac_Encode_Multi` | 362.54 ns | 2.339 ns | 0.0620 | 816 B | 28.76x | 🔒 Multi-Column Authenticated |
-| `Hmac_Decode_Multi` | 497.23 ns | 2.883 ns | 0.0257 | 344 B | 39.44x | 🔒 Multi-Column Verified |
-| `Hmac_Encode_WithTTL` | 367.36 ns | 1.519 ns | 0.0439 | 576 B | 29.14x | 🔒 HMAC + TTL Timestamp |
-| `Hmac_Decode_WithTTL` | 498.85 ns | 5.086 ns | 0.0153 | 208 B | 39.57x | 🔒 Signature & Expiration Checked |
-
-> **Transparency Note**: Previous v1/v2 docs mistakenly showed HMAC faster than Base64 because the benchmark compared legacy UTF-8/JSON Base64 paths against binary buffers. In v3.0.0, raw binary Base64 runs in **12.6–34.0 ns**, while full HMAC-SHA256 signing/verification adds **~330–465 ns** (< 0.5 μs) of cryptographic security overhead.
+| `EncodeBase64` | **20.93 ns** | 0.361 ns | 0.355 ns | 0.0025 | 128 B | None (Obfuscation only) |
+| `DecodeBase64` | **25.37 ns** | 0.220 ns | 0.195 ns | 0.0019 | 96 B | None (Obfuscation only) |
+| `EncodeHmac` | 283.31 ns | 3.510 ns | 3.283 ns | 0.0153 | 768 B | 🔒 HMAC-SHA256 Authenticated |
+| `DecodeHmac` | 416.24 ns | 4.240 ns | 3.967 ns | 0.0119 | 616 B | 🔒 Constant-Time Signature Verified |
 
 ---
 
-## ⚡ 4. Warm Start vs Cold Start EF Core Benchmark
-`EFCoreBenchmarks` on PostgreSQL 16 (`PageSize = 100`, target depth 50):
+## ⚡ 3. Warm Start vs Cold Start EF Core Benchmark
+`EFCoreBenchmarks-report-github.md` on PostgreSQL 16 (`PageSize = 100`):
 
 | Method | Mean Latency | Median Latency | StdDev | Allocated Memory | State Type |
 |---|---:|---:|---:|---:|---|
-| `WarmStart_MRKeyset` | 0.609 ms | 0.604 ms | 0.014 ms | 46.00 KB | Warm (Cached, Unsigned) |
-| `WarmStart_Keyset` | **1.061 ms** | **1.070 ms** | 0.019 ms | 56.87 KB | Warm (Cached + HMAC v3.0.0) |
-| `WarmStart_Offset` | 2.931 ms | 2.936 ms | 0.012 ms | 43.25 KB | Warm (Offset) |
-| `WarmStart_XPagedList` | 3.027 ms | 2.994 ms | 0.116 ms | 43.92 KB | Warm (Offset + Count) |
-| `ColdStart_MRKeyset` | 7.490 ms | 7.507 ms | 0.036 ms | 1,418.41 KB | Cold (New DbContext) |
-| `ColdStart_Keyset` | **7.932 ms** | **7.886 ms** | 0.092 ms | 1,430.08 KB | Cold (New DbContext) |
-| `ColdStart_XPagedList` | 11.523 ms | 11.394 ms | 0.250 ms | 1,474.06 KB | Cold (New DbContext) |
-| `ColdStart_Offset` | 11.935 ms | 11.887 ms | 0.274 ms | 1,473.30 KB | Cold (New DbContext) |
+| **`WarmStart_Keyset`** | **1.351 ms** | **1.353 ms** | 0.0102 ms | 47.17 KB | Warm (Cached + HMAC) |
+| `WarmStart_Offset` | 1.762 ms | 1.761 ms | 0.0147 ms | 43.30 KB | Warm (Offset) |
+| **`ColdStart_Keyset`** | **7.079 ms** | **6.966 ms** | 0.2403 ms | 1,400.98 KB | Cold (New DbContext) |
+| `ColdStart_Offset` | 8.416 ms | 8.305 ms | 0.2047 ms | 1,447.24 KB | Cold (New DbContext) |
 
 ---
 
-## ⚡ 5. Filter Expression AST Compilation & Cache Benchmark
-`FilterExpressionBenchmarks` measuring `FilterExpression.Build<T>()` (`Name~=John,Age>=18`):
+## ⚡ 4. Filter Expression AST Compilation & Cache Benchmark
+`FilterExpressionBenchmarks-report-github.md` measuring `FilterExpression.Build<T>()`:
 
-| Method | Mean Latency | StdDev | Gen0 / 1k Ops | Allocated | Speedup |
-|---|---:|---:|---:|---:|---:|
-| `BuildExpression_Warm` | **32.68 ns** | 0.579 ns | 0.0085 | **112 B** | **37.9x faster** |
-| `BuildExpression_Cold` | 1,237.90 ns | 23.343 ns | 0.1526 | 2,008 B | Baseline |
+| Method | Mean Latency | Error | StdDev | Gen0 | Gen1 | Allocated | Speedup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`BuildExpression_Warm`** | **29.05 ns** | 0.251 ns | 0.235 ns | 0.0035 | — | **176 B** | **29.3x faster** |
+| `BuildExpression_Cold` | 851.56 ns | 8.515 ns | 7.965 ns | 0.0381 | 0.0343 | 1,968 B | Baseline |
 
 ---
 
-## 🏁 6. Competitive Benchmark Summary (PostgreSQL 16, 1,000,000 Rows)
-Executed via `benchmarks/src/EricksonLopez.Pagination.Benchmarks.Runner` (`--engines PostgreSQL --job short --inProcess`):
+## 🏁 5. Multi-Engine Competitive Offset, Filter & TotalCount Suites (5 Database Engines)
+Executed via `benchmarks/src/EricksonLopez.Pagination.Benchmarks.Runner` across PostgreSQL, SQL Server, MySQL, Oracle, and SQLite (`FilterPaginationBenchmark-report-github.md`, `OffsetPaginationBenchmark-report-github.md`, `TotalCountPaginationBenchmark-report-github.md`). Representative PostgreSQL 16 highlights below:
 
-### Keyset Pagination Benchmark (`CreatedAt ASC, Id ASC`)
+### Offset Pagination Benchmark (`OffsetPaginationBenchmark-report-github.md`, PostgreSQL 16)
 | Method | PageSize | PageNumber | Mean Latency | Median Latency | Allocated |
 |---|---:|---:|---:|---:|---:|
-| RawSqlKeyset | 10 | 1 | 0.526 ms | 0.535 ms | 25.54 KB |
-| MrKeyset | 10 | 1 | 0.818 ms | 0.806 ms | 45.17 KB |
-| **EricksonLopez** | 10 | 1 | **1.497 ms** | **1.497 ms** | 64.01 KB |
-| RawSqlKeyset | 10 | 100 | 0.785 ms | 0.781 ms | 25.60 KB |
-| MrKeyset | 10 | 100 | 0.788 ms | 0.793 ms | 45.36 KB |
-| **EricksonLopez** | 10 | 100 | **1.560 ms** | **1.567 ms** | 64.24 KB |
-| MrKeyset | 10 | 10,000 | 0.751 ms | 0.750 ms | 45.41 KB |
-| **EricksonLopez** | 10 | 10,000 | **1.501 ms** | **1.505 ms** | 64.23 KB |
-| RawSqlKeyset *(no bound)* | 10 | 10,000 | 36.403 ms | 35.730 ms | 26.15 KB |
-| RawSqlKeyset | 100 | 1 | 0.842 ms | 0.738 ms | 102.47 KB |
-| MrKeyset | 100 | 1 | 0.973 ms | 0.972 ms | 122.09 KB |
-| **EricksonLopez** | 100 | 1 | **1.682 ms** | **1.680 ms** | 142.61 KB |
-| **EricksonLopez** | 100 | 100 | **1.654 ms** | **1.661 ms** | 142.72 KB |
-| **EricksonLopez** | 100 | 10,000 | **1.690 ms** | **1.682 ms** | 142.02 KB |
+| **EricksonLopez** | 10 | 1 | **774.3 μs** | **772.7 μs** | 23.39 KB |
+| RawSqlOffset | 10 | 1 | 807.1 μs | 806.2 μs | 22.20 KB |
+| Ardalis | 10 | 1 | 814.9 μs | 816.8 μs | 20.44 KB |
+| Sieve | 10 | 1 | 881.4 μs | 874.6 μs | 29.24 KB |
+| XPagedList | 10 | 1 | 32,797.8 μs | 29,227.2 μs | 27.07 KB |
+| **EricksonLopez** | 100 | 1 | **1,207.2 μs** | **1,087.2 μs** | 106.99 KB |
+| RawSqlOffset | 100 | 1 | 1,900.4 μs | 1,622.4 μs | 103.80 KB |
+| XPagedList | 100 | 1 | 20,233.1 μs | 19,288.5 μs | 109.61 KB |
+| **EricksonLopez** | 100 | 10,000 | **124,805.3 μs** | **124,374.2 μs** | 99.81 KB |
+| RawSqlOffset | 100 | 10,000 | 126,734.3 μs | 122,585.7 μs | 97.28 KB |
+| XPagedList | 100 | 10,000 | 137,723.9 μs | 137,340.2 μs | 107.85 KB |
 
-### Offset Pagination Benchmark (`PageSize = 100`)
-| Method | PageNumber | Mean Latency | Median Latency | Allocated |
-|---|---:|---:|---:|---:|
-| Ardalis | 1 | 1.108 ms | 1.099 ms | 101.34 KB |
-| **EricksonLopez** | 1 | **1.196 ms** | **1.216 ms** | 105.66 KB |
-| Sieve | 1 | 1.198 ms | 1.173 ms | 109.87 KB |
-| RawSqlOffset | 1 | 1.204 ms | 1.180 ms | 102.80 KB |
-| XPagedList | 1 | 18.656 ms | 18.541 ms | 112.29 KB |
-| **EricksonLopez** | 10,000 | **90.588 ms** | **90.319 ms** | 106.53 KB |
-| Ardalis | 10,000 | 91.274 ms | 91.422 ms | 104.44 KB |
-| Sieve | 10,000 | 91.438 ms | 90.560 ms | 111.93 KB |
-| RawSqlOffset | 10,000 | 91.823 ms | 91.365 ms | 104.08 KB |
-| XPagedList | 10,000 | 110.726 ms | 111.050 ms | 113.25 KB |
+### Filter Pagination Benchmark (`FilterPaginationBenchmark-report-github.md`, PostgreSQL 16)
+| Method | PageSize | PageNumber | Mean Latency | Median Latency | Allocated |
+|---|---:|---:|---:|---:|---:|
+| **EricksonLopez** | 10 | 1 | **915.6 μs** | **903.7 μs** | 28.24 KB |
+| Ardalis | 10 | 1 | 949.2 μs | 944.5 μs | 28.61 KB |
+| RawSqlOffset | 10 | 1 | 957.4 μs | 954.3 μs | 31.08 KB |
+| Sieve | 10 | 1 | 1,492.7 μs | 1,483.9 μs | 54.57 KB |
+| **EricksonLopez** | 10 | 100 | **969.5 μs** | **965.2 μs** | 28.37 KB |
+| RawSqlOffset | 10 | 100 | 9,118.5 μs | 8,280.5 μs | 31.41 KB |
 
-### Filter Pagination Benchmark (`Name~=Product` + `Price>=100`, `PageSize = 10`, `Page 1`)
-| Method | Mean Latency | Median Latency | Allocated |
-|---|---:|---:|---:|
-| RawSqlOffset | 1.160 ms | 1.179 ms | 31.41 KB |
-| Ardalis | 1.164 ms | 1.170 ms | 32.97 KB |
-| **EricksonLopez** | **1.216 ms** | **1.217 ms** | 37.28 KB |
-| Sieve | 2.223 ms | 2.221 ms | 59.07 KB |
+> **Deep Filtered Offset Caveat**: At `PageSize = 100, PageNumber = 10000` under dynamic expression filtering without covering composite indexes, `FilterPaginationBenchmark-report-github.md` measures `EricksonLopez` offset slower than `RawSqlOffset` (e.g., PostgreSQL `150.59 ms` vs `12.50 ms`, MySQL `301.27 ms` vs `17.14 ms`, SQLite `464.82 ms` vs `45.59 ms`). Always use Keyset pagination for deep filtered traversal.
 
 ---
 
-## 🥊 7. Head-to-Head: `EricksonLopez` vs. `MR.EntityFrameworkCore.KeysetPagination`
-`MRKeysetComparisonBenchmark` (`Age ASC, Id ASC` composite keyset on PostgreSQL 16):
+## 🥊 6. Head-to-Head: `EricksonLopez` vs. `MR.EntityFrameworkCore.KeysetPagination`
+`MRKeysetComparisonBenchmark-report-github.md` (`Age ASC, Id ASC` composite keyset on PostgreSQL 16):
 
 | Method | Mean Latency | Median Latency | StdDev | Allocated | Security Guarantee |
 |---|---:|---:|---:|---:|---|
-| **🚀 EricksonLopez_Keyset_2Col** | **1.322 ms** | **1.321 ms** | 7.17 μs | 67.22 KB | 🔒 Cryptographically Signed (`M\|v2\|` HMAC-SHA256 + Schema Fingerprint) |
-| 🛡️ MR_Keyset_2Col | 0.936 ms | 0.937 ms | 10.04 μs | 64.60 KB | 🔓 Unsecured (Plain In-Memory Key Object Reference) |
+| **🚀 `EricksonLopez_Keyset_2Col`** | **2.261 ms** | **2.252 ms** | 0.0371 ms | 62.77 KB | 🔒 Cryptographically Signed (HMAC-SHA256 + Schema Fingerprint) |
+| 🛡️ `MR_Keyset_2Col` | 1.314 ms | 1.208 ms | 0.2716 ms | 63.84 KB | 🔓 Unsecured (Plain In-Memory Key Object Reference) |
 
-> **Engineering Takeaway**: `EricksonLopez` provides opaque URL-safe cursor serialization, HMAC-SHA256 tamper protection, constant-time signature checks (`CryptographicOperations.FixedTimeEquals`), and schema drift fingerprinting for only ~0.38 ms and ~2.6 KB overhead over raw key-object comparison.
+> **Engineering Takeaway**: `EricksonLopez` provides opaque URL-safe cursor serialization, HMAC-SHA256 tamper protection, constant-time signature checks (`CryptographicOperations.FixedTimeEquals`), and schema drift fingerprinting for ~0.95 ms overhead (and slightly lower allocation: `62.77 KB` vs `63.84 KB`) over raw key-object comparison.

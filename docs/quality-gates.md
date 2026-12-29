@@ -84,7 +84,7 @@ Configured centrally via `Directory.Build.props` and `.runsettings`:
 
 ## 4. Mutation Testing
 
-Solution mutation testing is powered by **Stryker.NET** (`v5.0.0`) across **all 17 ecosystem packages** using dedicated `stryker-*-config.json` profiles (`stryker-config.json` for Core + 16 package configs):
+Solution mutation testing is powered by **Stryker.NET** (`v5.2.0`) across **all 17 ecosystem packages** using dedicated `stryker-*-config.json` profiles (`stryker-config.json` for Core + 16 package configs):
 
 * **Target Projects**: All 17 packable projects in `src/` (governed by `.github/workflows/mutation-testing.yml`).
 * **Thresholds**: `high: 100`, `low: 98`, `break: 95`.

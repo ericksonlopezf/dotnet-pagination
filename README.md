@@ -14,7 +14,7 @@ High-performance, zero-allocation, AOT-first offset and keyset pagination ecosys
 
 ---
 
-`EricksonLopez.Pagination` is a pagination and data traversal library engineered for high-throughput .NET 10 LTS systems. It eliminates the severe $O(N)$ latency degradation and table-scan bottlenecks of traditional SQL `OFFSET/FETCH` queries by providing true $O(\log N)$ keyset (cursor) pagination, count-less lookahead probing, and memory-efficient streaming across Entity Framework Core, Dapper, LinqToDB, MongoDB, Azure Cosmos DB, Elasticsearch, gRPC, Blazor, and GraphQL Relay. With cryptographic HMAC-SHA256 tamper-proof cursors, distributed nonce replay protection, compile-time Roslyn diagnostics (`PAG001` Error + `PAG002`–`PAG008`), and source-generated Native AOT decoders, it provides deterministic performance, zero-allocation hot paths, and multi-tenant security out of the box.
+`EricksonLopez.Pagination` is a pagination and data traversal library engineered for high-throughput .NET 10 LTS systems. It eliminates the severe $O(N)$ latency degradation and table-scan bottlenecks of traditional SQL `OFFSET/FETCH` queries by providing true $O(\log N)$ keyset (cursor) pagination, count-less lookahead probing, and memory-efficient streaming across 9 storage engines (PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, SQLite, Cosmos DB, MongoDB, Elasticsearch) and 9 adapter/transport integrations (Entity Framework Core, Dapper, LinqToDB, MongoDB, Azure Cosmos DB, Elasticsearch, gRPC, Blazor, and GraphQL Relay). With cryptographic HMAC-SHA256 tamper-proof cursors, distributed nonce replay protection, compile-time Roslyn diagnostics (`PAG001` Error + `PAG002`–`PAG008`), and source-generated Native AOT decoders, it provides deterministic performance, zero-allocation hot paths, and multi-tenant security out of the box.
 
 ---
 
@@ -99,11 +99,11 @@ Naïve cursor implementations serialize internal database identifiers into plain
 - **Cross-Pod Schema Drift**: Modifying keyset sort criteria during rolling deployments causes desynchronized cursor errors when older pods process new cursors or vice versa.
 
 ### How EricksonLopez.Pagination Solves This
-- **$O(\log N)$ Keyset (Cursor) Seeks**: Converts pagination into `WHERE (col1, col2) > (@c1, @c2)` predicates that execute direct B-Tree index seeks. Latency remains flat (~1.38–1.69 ms across 1M PostgreSQL rows; `46.9x` faster than deep `OFFSET` at Page 10,000).
+- **$O(\log N)$ Keyset (Cursor) Seeks**: Converts pagination into `WHERE (col1, col2) > (@c1, @c2)` predicates that execute direct B-Tree index seeks. Latency remains flat (`2.619–5.665 ms` across 1M PostgreSQL rows; `13.1x` faster than deep `OFFSET` at Page 10,000 in `EFCoreDeepPaginationBenchmarks`).
 - **Index-Seek Bounding Conditions (ADR-0019)**: Injects single-column prefix bounds to force database query optimizers to choose index seeks instead of multi-column index scans.
 - **Count-Less $N+1$ Probing**: Evaluates `HasNextPage` by fetching `PageSize + 1` records, completely eliminating `COUNT(*)` queries when exact totals are unnecessary.
 - **Cryptographic Tamper-Proof Cursors (ADR-0017 & ADR-0020)**: Encodes cursors with HMAC-SHA256 signatures, constant-time verification (`CryptographicOperations.FixedTimeEquals`), configurable TTL expiration, FNV-1a schema fingerprints (ADR-0007), and distributed nonce replay stores (ADR-0035).
-- **AST-Compiled Dynamic Filtering & Sorting**: Compiles URL filter expressions (`?filter=status=active,price>=100`) into typed LINQ expression trees with a `37.9x` speedup via AST caching (`32.68 ns` warm vs `1,237.90 ns` cold).
+- **AST-Compiled Dynamic Filtering & Sorting**: Compiles URL filter expressions (`?filter=status=active,price>=100`) into typed LINQ expression trees with a `29.3x` speedup via AST caching (`29.05 ns` warm vs `851.56 ns` cold).
 - **Native AOT & Trimming Support**: Provides source generators (`EricksonLopez.Pagination.SourceGenerators`) that register typed cursor decoders at compile time via `[ModuleInitializer]`, ensuring reflection-free execution.
 
 ### When to Use vs. When NOT to Use
@@ -115,8 +115,8 @@ Naïve cursor implementations serialize internal database identifiers into plain
 
 ## ⚡ Key Features
 
-- ⚡ **Constant-Time Keyset Navigation**: True $O(\log N)$ B-Tree index seek pagination maintaining sub-2.5 ms latency across 10M+ rows.
-- 🔒 **Cryptographic HMAC-SHA256 Cursors**: Tamper-proof, constant-time verified cursors with sub-microsecond codec overhead (< 0.5 μs; `478.51 ns` decode).
+- ⚡ **Constant-Time Keyset Navigation**: True $O(\log N)$ B-Tree index seek pagination maintaining `2.62–5.67 ms` latency across 1M PostgreSQL rows (vs `74.49 ms` deep `OFFSET`).
+- 🔒 **Cryptographic HMAC-SHA256 Cursors**: Tamper-proof, constant-time verified cursors with sub-microsecond codec overhead (< 0.5 μs; `416.24 ns` `DecodeHmac`).
 - ⏱️ **TTL & Replay Attack Defense**: Built-in cursor expiration, clock-skew tolerance, and distributed nonce stores (`ICursorReplayStore`) for Redis.
 - 🚀 **Zero-Allocation Batch Streaming**: Continuous ETL streaming of millions of records via `IAsyncEnumerable<T>` with $O(1)$ memory consumption.
 - 🛡️ **Count-Less Offset Optimization**: $N+1$ lookahead probing eliminating `COUNT(*)` execution on high-throughput endpoints.
@@ -792,24 +792,24 @@ dotnet stryker
 
 ## ⚡ Performance Benchmarks
 
-> **Environment:** 12th Gen Intel Core i7-12700K 3.60 GHz (20 logical / 12 physical cores), Windows 11, .NET 10.0.14 (SDK 10.0.403) Release, BenchmarkDotNet v0.15.8 (`ShortRun`, `InProcessEmitToolchain`, `[MemoryDiagnoser]`). Raw JSON exports archived in `benchmark-results-raw.json`.
+> **Environment:** AMD Ryzen 7 9800X3D 4.70GHz (8 physical / 8 logical cores), Windows 11 (10.0.26200.8875), .NET 10.0.10 (SDK `10.0.302`, X64 RyuJIT x86-64-v4) Release, BenchmarkDotNet v0.15.8. All measurements below are sourced directly from the 8 committed `*-report-github.md` artifacts under `tests/EricksonLopez.Pagination.Benchmarks/BenchmarkDotNet.Artifacts/results/` and `benchmarks/src/EricksonLopez.Pagination.Benchmarks.Runner/BenchmarkDotNet.Artifacts/results/`.
 
 ### 1. Deep Pagination Scaling (1,000,000 Rows in PostgreSQL 16)
-Fetching `PageSize = 100` at depths of Page 1, Page 100, and Page 10,000 (`EFCoreDeepPaginationBenchmarks` + `KeysetPaginationBenchmark`):
+Fetching `PageSize = 100` at depths of Page 1, Page 100, and Page 10,000 (`EFCoreDeepPaginationBenchmarks-report-github.md`):
 
 | Method | Target Page (Rows Skipped) | Mean Latency | Median Latency | Allocated | Speedup vs Offset |
 |---|---|---:|---:|---:|---:|
-| **Offset Baseline** | Page 1 (0 rows) | 13.001 ms | 12.972 ms | 52.53 KB | 1.0x (Baseline) |
-| **Keyset (EricksonLopez)** | Page 1 (0 rows) | **1.407 ms** | **1.417 ms** | 59.55 KB | **9.2x faster** |
-| **Offset Baseline** | Page 100 (9,900 rows) | 14.046 ms | 14.099 ms | 52.98 KB | 1.0x (Baseline) |
-| **Keyset (EricksonLopez)** | Page 100 (9,900 rows) | **1.458 ms** | **1.435 ms** | 59.17 KB | **9.6x faster** |
-| **Offset Baseline** | Page 10,000 (999,900 rows) | 64.804 ms | 64.387 ms | 53.32 KB | 1.0x (Baseline) |
-| **Keyset (EricksonLopez)** | Page 10,000 (999,900 rows) | **1.381 ms** | **1.341 ms** | 59.45 KB | **46.9x faster** |
+| **Offset Baseline (`Offset_Degradation`)** | Page 1 (0 rows) | 16.826 ms | 15.803 ms | 46.91 KB | 1.0x (Baseline) |
+| **Keyset (`Keyset_Stability`)** | Page 1 (0 rows) | **2.619 ms** | **2.115 ms** | 54.16 KB | **6.4x faster** |
+| **Offset Baseline (`Offset_Degradation`)** | Page 100 (9,900 rows) | 14.784 ms | 14.379 ms | 47.57 KB | 1.0x (Baseline) |
+| **Keyset (`Keyset_Stability`)** | Page 100 (9,900 rows) | **3.442 ms** | **2.324 ms** | 56.01 KB | **4.3x faster** |
+| **Offset Baseline (`Offset_Degradation`)** | Page 10,000 (999,900 rows) | 74.486 ms | 70.477 ms | 47.70 KB | 1.0x (Baseline) |
+| **Keyset (`Keyset_Stability`)** | Page 10,000 (999,900 rows) | **5.665 ms** | **4.446 ms** | 56.52 KB | **13.1x faster** |
 
-*Note: Keyset measurements include end-to-end HMAC-SHA256 cursor decoding (`M|v2|`), constant-time verification, FNV-1a schema fingerprint checks, EF Core query execution, and next/previous cursor token generation.*
+*Note: Keyset measurements include end-to-end HMAC-SHA256 cursor decoding, constant-time verification, FNV-1a schema fingerprint checks, EF Core query execution, and next/previous cursor token generation.*
 
 ### 2. PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` — B-Tree Index Seek Proof (ADR-0019)
-Verified directly against a 1,000,000-row PostgreSQL 16 table with composite index `"IX_Products_CreatedAt_Id"`:
+Verified against a 1,000,000-row PostgreSQL 16 table with composite index `"IX_Products_CreatedAt_Id"`:
 
 | Query Strategy | Query Plan Behavior | Shared Buffer Hits | Rows Discarded | Execution Time |
 |---|---|---:|---:|---:|
@@ -818,24 +818,24 @@ Verified directly against a 1,000,000-row PostgreSQL 16 table with composite ind
 | `OFFSET 999900 LIMIT 100` | Full leading index walk & discard | 1,004,879 | 999,900 | 384.586 ms |
 
 ### 3. Cryptographic Cursor Codec Benchmark (< 0.5 us)
-In-memory microbenchmark (`CursorCodecBenchmark`) isolating v3.0.0 cursor encoding, HMAC-SHA256 signing, and tamper detection:
+In-memory microbenchmark (`CursorEncoderBenchmarks-report-github.md`) isolating cursor encoding, HMAC-SHA256 signing, and constant-time verification:
 
-| Operation | Unsecured Base64 | HMAC-SHA256 Signed | HMAC + TTL Expiration | Base64 / HMAC Allocated | Security Guarantee |
+| Method | Mean Latency | StdDev | Gen0 / 1k Ops | Allocated | Security Guarantee |
 |---|---:|---:|---:|---:|---|
-| **Single-Column Encode** | 12.61 ns | 340.31 ns | 367.36 ns | 40 B / 496–576 B | 🔒 HMAC-SHA256 Authenticated |
-| **Single-Column Decode** | 20.74 ns | 478.51 ns | 498.85 ns | 40 B / 184–208 B | 🔒 Signature & TTL Verified |
-| **Multi-Column Encode** | 22.72 ns | 362.54 ns | — | 136 B / 816 B | 🔒 Multi-Column Authenticated |
-| **Multi-Column Decode** | 34.01 ns | 497.23 ns | — | 104 B / 344 B | 🔒 Multi-Column Verified |
+| **`EncodeBase64`** | **20.93 ns** | 0.355 ns | 0.0025 | 128 B | None (Obfuscation only) |
+| **`DecodeBase64`** | **25.37 ns** | 0.195 ns | 0.0019 | 96 B | None (Obfuscation only) |
+| **`EncodeHmac`** | 283.31 ns | 3.283 ns | 0.0153 | 768 B | 🔒 HMAC-SHA256 Authenticated |
+| **`DecodeHmac`** | 416.24 ns | 3.967 ns | 0.0119 | 616 B | 🔒 Constant-Time Signature Verified |
 
-*HMAC-SHA256 signing adds ~0.33–0.47 μs per cursor operation (< 0.12% of a ~0.9–1.4 ms database round-trip).*
+*HMAC-SHA256 signing and verification execute in `~0.28–0.42 μs` per cursor operation (`< 0.04%` of a typical database round-trip).*
 
 ### 4. Dynamic Filter AST Compilation & Cache Benchmark
-Measuring `FilterExpression.Build<T>()` parsing DSL strings (`Name~=Product,Price>=100`):
+Measuring `FilterExpression.Build<T>()` (`FilterExpressionBenchmarks-report-github.md`):
 
 | Method | Mean Latency | Gen0 / 1k Ops | Allocated | Speedup |
 |---|---:|---:|---:|---:|
-| **Cached Execution (Warm)** | **32.68 ns** | 0.0085 | **112 B** | **37.9x faster** |
-| **First Compilation (Cold)** | 1,237.90 ns | 0.1526 | 2,008 B | Baseline |
+| **`BuildExpression_Warm` (Cached)** | **29.05 ns** | 0.0035 | **176 B** | **29.3x faster** |
+| **`BuildExpression_Cold` (First Compile)** | 851.56 ns | 0.0381 | 1,968 B | Baseline |
 
 ### 5. Provider Comparison vs Alternatives
 

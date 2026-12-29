@@ -70,7 +70,7 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 * **Jobs**:
   - `build-and-test`: Calls `./.github/workflows/dotnet-build-test.yml` with input `artifact-name: test-results`.
   - `aot-smoke-test`: Calls `./.github/workflows/aot-smoke-test.yml`. Runs concurrently with `build-and-test` to keep wall-clock time minimal.
-* **Secrets Passed**: `SNK_KEY`, `CODECOV_TOKEN`, `SONAR_TOKEN`.
+* **Secrets Passed**: `CODECOV_TOKEN`, `SONAR_TOKEN` (`SNK_KEY` is not required under Standard 2A repository-root signing).
 
 ### 2. Reusable Build & Test Engine (`dotnet-build-test.yml`)
 * **File**: `.github/workflows/dotnet-build-test.yml`
@@ -84,7 +84,7 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 * **Steps**:
   1. Checks out repository via SHA-pinned `actions/checkout` (`v7.0.1`).
   2. Sets up .NET SDK via SHA-pinned `actions/setup-dotnet` (`v4.3.1`).
-  3. Decodes `SNK_KEY` to `EricksonLopez.snk` if provided.
+  3. Signs assemblies using Standard 2A `EricksonLopez.snk` from the repository root (`<PublicSign>false</PublicSign>`).
   4. Sets up Java 17 Zulu (`actions/setup-java`, `v6.0.1`) and installs `dotnet-sonarscanner`.
   5. Initiates SonarScanner with OpenCover report path (`**/coverage.opencover.xml`) and explicit exclusion rules.
   6. Compiles `EricksonLopez.Pagination.slnx` in `Release` configuration.
@@ -160,7 +160,7 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 * **Execution Steps**:
   1. Resolves semantic version from workflow input, git tag, or `Directory.Build.props`.
   2. **Deferred Mutation Gate**: Runs `scripts/verify-mutation-gate.js` to verify that the latest valid run on `main` achieved a Stryker mutation score ≥ 95.0%. Aborts release immediately if the gate is not met.
-  3. Decodes `SNK_KEY` into `EricksonLopez.snk` for assembly signing.
+  3. Verifies Standard 2A `EricksonLopez.snk` in the repository root (`PublicSign=false`, `PublicKeyToken=f3a287785b2818a1`).
   4. Builds the full solution in `Release` mode and executes the complete test suite.
   5. Packs all **17 library packages** into `./nupkgs` with deterministic symbol packages (`.snupkg`).
   6. Generates Sigstore Provenance Attestation via SHA-pinned `actions/attest-build-provenance` (`v2.4.0`).
@@ -174,7 +174,6 @@ The CI/CD matrix is governed by **9 dedicated GitHub Actions workflows**:
 
 | Secret Name | Required By Workflows | Description & Lifecycle |
 |---|---|---|
-| `SNK_KEY` | `ci.yml`, `dotnet-build-test.yml`, `aot-smoke-test.yml`, `benchmark-regression-gate.yml`, `mutation-testing.yml`, `publish.yml` | Base64-encoded Strong Name Key (`.snk`) used to sign assemblies with official identity. |
 | `CODECOV_TOKEN` | `ci.yml`, `dotnet-build-test.yml`, `publish.yml` | Codecov repository token for uploading code coverage matrices. |
 | `SONAR_TOKEN` | `ci.yml`, `dotnet-build-test.yml` | SonarCloud authentication token for static code analysis. |
 | `GITHUB_TOKEN` | `mutation-testing.yml`, `release-please.yml`, `publish.yml` | Automatically provisioned GitHub token used for commit statuses, PR creation, and GitHub Releases. |

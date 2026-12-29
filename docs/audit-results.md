@@ -20,7 +20,7 @@
 | `global.json` | Present | Pins .NET SDK toolchain with `rollForward` policy |
 | `NuGet.config` | Present | `PackageSourceMapping` configured |
 | `.editorconfig` & `tests/.editorconfig` | Present | Enforces `CS1591`, `CS0618`, `CS0619`, `IDE1006`, `CA1707`, `CA1852`, `CA1305`, `xUnit1051`; test-scoped `IDE1006` override per ADR-0038 |
-| `dotnet-tools.json` | Present | Registers `dotnet-stryker` `v5.0.0` |
+| `dotnet-tools.json` | Present | Registers `dotnet-stryker` `v5.2.0` |
 | 17 `stryker-*-config.json` files | Present | One profile per packable assembly (`High 100% / Low 98% / Break 95%`, `concurrency: 2`, `*ConfigureAwait*` only) |
 | `.runsettings` | Present | Coverlet coverage exclusions |
 
@@ -69,7 +69,7 @@
 * **Fail-Closed Cursor Security**: `HmacCursorEncoder` (binary frame `0x03`, HMAC-SHA256, `CryptographicOperations.FixedTimeEquals`) is the default encoder in `AddPagination()`. Production environments fail closed with `InvalidOperationException` at startup if `DevelopmentDefault` is left active unless `AllowDevelopmentDefaultInProduction = true`.
 * **No Legacy Downgrade by Default**: `PaginationCoreOptions.AcceptLegacyCursors` defaults to `false` in `v3.0.0`, and is unconditionally rejected under `WithTenant(...)`.
 * **Mutual Exclusion & Strict Input Validation**: `CursorPaginationParameters` enforces mutual exclusion between `First`/`After` and `Last`/`Before`; `PaginationAspNetCoreOptions.ClampPageSizeToMax` defaults to `false` (HTTP 400 ProblemDetails by default); `CursorSqlBuilder.From` and `SortParameters.ValidateColumnName` enforce strict identifier syntax and bounds.
-* **Keyless Publishing & Provenance**: `publish.yml` authenticates to NuGet.org via OIDC (`NuGet/login`), attaches Sigstore build provenance (`actions/attest-build-provenance`), signs assemblies with `EricksonLopez.snk` from `SNK_KEY` secret, and packs all 17 `.nupkg` + `.snupkg` artifacts.
+* **Keyless Publishing & Standard 2A Signing**: `publish.yml` verifies `EricksonLopez.snk` in the repository root (`PublicSign=false`, `PublicKeyToken=f3a287785b2818a1`), authenticates to NuGet.org via OIDC (`NuGet/login`), attaches Sigstore build provenance (`actions/attest-build-provenance`), and packs all 17 `.nupkg` + `.snupkg` artifacts.
 
 ---
 
@@ -86,7 +86,7 @@
 
 ## 6. Stryker.NET 17-Package Mutation Verification (`v3.0.0`, Zero Suppressions)
 
-All 17 packages were verified with `dotnet-stryker v5.0.0` (`High 100% / Low >= 98% / Break >= 95%`, `--target-framework net10.0`) after purging all legacy `// Stryker disable` suppressions: **`17 / 17`** pass `Break >= 95%` (`ExitCode 0`, aggregate **`96.75%`**: `7,937` Killed, `69` Timeout, `250` Survived, `19` NoCoverage, `0` Errors):
+All 17 packages were verified with `dotnet-stryker v5.2.0` (`High 100% / Low >= 98% / Break >= 95%`, `--target-framework net10.0`) after purging all legacy `// Stryker disable` suppressions: **`17 / 17`** pass `Break >= 95%` (`ExitCode 0`, aggregate **`96.75%`**: `7,937` Killed, `69` Timeout, `250` Survived, `19` NoCoverage, `0` Errors):
 
 | Package | Score | Status (`>= 95%`) | Killed | Timeout | Survived | NoCov |
 |---|---:|---|---:|---:|---:|---:|

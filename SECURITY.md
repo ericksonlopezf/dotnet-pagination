@@ -34,7 +34,7 @@ We will acknowledge receipt within **48 hours** and provide regular updates. For
 
 | Mechanism | Status | Details |
 |---|---|---|
-| **Strong Name Signing** | ✅ Active | Assemblies are signed with `EricksonLopez.snk`. CI restores the signing key from the `SNK_KEY` secret during release packaging. |
+| **Strong Name Signing** | ✅ Active | Assemblies are signed with Standard 2A `EricksonLopez.snk` in the repository root (`<SignAssembly>true</SignAssembly>`, `<PublicSign>false</PublicSign>`, `PublicKeyToken=f3a287785b2818a1`), verified in `publish.yml`. |
 | **NuGet Trusted Publishing (OIDC)** | ✅ Active | Keyless OIDC publishing configured in `publish.yml` using `NuGet/login@v1`. No static API keys stored in secrets. |
 | **Sigstore Provenance Attestation** | ✅ Active | Cryptographic build provenance attestations generated via `actions/attest-build-provenance@v2` for all `.nupkg` artifacts. |
 | **SBOM Generation** | ✅ Active | `<GenerateSBOM>true</GenerateSBOM>` is enabled globally in `Directory.Build.props` for all packable projects. |
